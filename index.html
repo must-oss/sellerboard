@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>셀러 운영센터 — 쿠팡 CS · 주문처리</title>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js"></script>
+<script src="https://unpkg.com/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="op-core.js"></script>
+<script src="op-ui.js"></script>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--line:#e7e9ee;--line2:#f0f1f4;--text:#14161a;--sub:#6b7280;--faint:#9aa1ad;
+  --accent:#3056e8;--accent-weak:#edf1fe;--accent-ink:#2342c4;
+  --red:#d92d20;--red-weak:#fef0ef;--amber:#b54708;--amber-weak:#fef6e7;--green:#067647;--green-weak:#e8f7ef;
+  --violet:#6941c6;--violet-weak:#f4f0fe;--gray-weak:#f2f3f5;
+  --radius:14px;--shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.03);
+  font-family:"Pretendard Variable","Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;letter-spacing:-.005em}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--accent)}
+/* 틀 */
+.shell{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
+.side{background:#fff;border-right:1px solid var(--line);padding:18px 12px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px;overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 10px 14px}
+.brand .logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#3056e8,#6d8bff);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px}
+.brand b{font-size:15px}.brand .muted{display:block;font-size:12px;line-height:1.2}
+.side select.in{margin:0 4px 10px;width:calc(100% - 8px)}
+.nav-g{font-size:11.5px;font-weight:600;color:var(--faint);padding:14px 12px 6px;letter-spacing:.02em}
+.nav{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:8px 12px;border-radius:9px;cursor:pointer;color:#3a3f48;text-align:left;font-weight:500}
+.nav:hover{background:var(--gray-weak)}
+.nav.on{background:var(--accent-weak);color:var(--accent-ink);font-weight:650}
+.nav .ic{width:18px;text-align:center;opacity:.8}
+.nav .cnt{margin-left:auto;background:var(--red);color:#fff;border-radius:999px;font-size:11px;padding:0 7px;font-weight:700}
+.side .foot{margin-top:auto;padding-top:12px;border-top:1px solid var(--line2)}
+.main{padding:24px 32px 60px;min-width:0}
+.topbar{display:flex;align-items:center;gap:10px;margin-bottom:18px;flex-wrap:wrap}
+.topbar h1{font-size:21px;margin:0;font-weight:750;letter-spacing:-.02em}
+.sp{flex:1}
+.page-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:16px}
+.page-head>div{flex:1}.page-head h2{font-size:21px;margin:0 0 2px;font-weight:750;letter-spacing:-.02em}.page-head p{margin:0}
+/* 카드 */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:14px;box-shadow:var(--shadow)}
+.card h3{font-size:15px;margin:0 0 8px;font-weight:700;display:flex;align-items:center;gap:8px}
+.card.warn{border-color:#f6d9a8;background:#fffcf5}
+.card-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}.card-head h3{margin:0;flex:1}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;cursor:pointer;text-align:left;box-shadow:var(--shadow);transition:border-color .15s,transform .15s}
+.kpi:hover{border-color:#c9d2f5;transform:translateY(-1px)}
+.kpi .n{font-size:26px;font-weight:750;line-height:1.15;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.kpi .l{color:var(--sub);font-size:13px;margin-top:2px}
+.kpi.red .n{color:var(--red)}.kpi.amber .n{color:var(--amber)}.kpi.green .n{color:var(--green)}.kpi.blue .n{color:var(--accent)}.kpi.violet .n{color:var(--violet)}
+/* 버튼·입력 */
+.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 14px;cursor:pointer;white-space:nowrap;text-decoration:none;color:inherit;display:inline-flex;align-items:center;gap:6px;font-weight:550;transition:background .15s,border-color .15s}
+.btn:hover{background:#f8f9fb;border-color:#d6d9e0}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}.btn.pri:hover{background:var(--accent-ink)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--sub)}.btn.ghost:hover{background:var(--gray-weak)}
+.btn.sm{padding:4px 10px;font-size:12.5px;border-radius:8px}
+.btn:disabled{opacity:.45;cursor:default}
+.in{border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#fff;min-width:0;outline:none;transition:border-color .15s,box-shadow .15s}
+.in:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(48,86,232,.12)}
+textarea.in{resize:vertical;width:100%}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row.nowrap,.nowrap{flex-wrap:nowrap;white-space:nowrap}
+/* 표 */
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{font-size:12px;color:var(--sub);font-weight:600;text-align:left;padding:9px 10px;background:#fafbfc;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl th:first-child{border-top-left-radius:8px}.tbl th:last-child{border-top-right-radius:8px}
+.tbl td{padding:11px 10px;border-bottom:1px solid var(--line2);vertical-align:top}
+.tbl tbody tr:hover td{background:#fbfcfd}
+.tbl tr.dim td{opacity:.55}.tbl tr.hl td{background:#fffaf0}
+.tbl .pname{max-width:420px}.tbl td.empty{text-align:center;color:var(--sub);padding:28px}
+.in.addr{width:100%;min-width:170px;font-size:13px;padding:6px 8px}
+.scroll{overflow-x:auto}
+.badge{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;white-space:nowrap;line-height:1.5}
+.b-red{background:var(--red-weak);color:var(--red)}.b-amber{background:var(--amber-weak);color:var(--amber)}
+.b-green{background:var(--green-weak);color:var(--green)}.b-blue{background:var(--accent-weak);color:var(--accent)}
+.b-violet{background:var(--violet-weak);color:var(--violet)}.b-gray{background:var(--gray-weak);color:var(--sub)}
+.muted{color:var(--sub);font-size:12.5px}.warn-t{color:var(--amber)}
+.mono{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:12.5px}
+.msg{white-space:pre-wrap;background:var(--gray-weak);border-radius:10px;padding:10px 12px;font-size:13px;margin-top:6px;max-height:320px;overflow:auto}
+.center{max-width:420px;margin:72px auto;padding:0 16px}
+.err{color:var(--red);font-size:13px;margin-top:8px}.ok{color:var(--green);font-size:13px;margin-top:8px}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}.field label{font-size:12px;color:var(--sub);font-weight:550}
+.act-st{font-size:12.5px;border-radius:9px;padding:6px 9px;margin-bottom:6px;background:var(--gray-weak)}
+.act-st.sent{background:var(--green-weak)}.act-st.failed{background:var(--red-weak)}
+.hint{background:var(--accent-weak);border-radius:10px;padding:9px 12px;font-size:13px;margin-top:6px;color:#26368a}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 13px;cursor:pointer;font-size:13px;font-weight:550;color:#3a3f48}
+.chip:hover{border-color:#cfd4dc}.chip.on{background:var(--text);color:#fff;border-color:var(--text)}
+.toolbar{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}.toolbar .filters{flex:1}.in.search{width:220px}
+/* 파일 놓는 곳 */
+.drop{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border:1.5px dashed #c8cfdd;background:#fff;border-radius:var(--radius);padding:18px 20px;cursor:pointer;margin-bottom:14px;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:#f7f9ff}
+.drop input{display:none}
+.drop-ic{width:40px;height:40px;border-radius:11px;background:var(--accent-weak);color:var(--accent);display:grid;place-items:center;font-size:18px;font-weight:700}
+.drop-files{flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap}
+.pill{background:var(--gray-weak);border-radius:999px;padding:3px 10px;font-size:12.5px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.checks{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.checks li{display:flex;gap:8px;align-items:flex-start;font-size:13.5px}
+.checks li span{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;flex:none;margin-top:2px}
+.checks li.ok span{background:var(--green-weak);color:var(--green)}.checks li.ng span{background:var(--amber-weak);color:var(--amber)}.checks li.ng{color:var(--amber)}
+.check-line{display:flex;gap:6px;align-items:center;margin-top:10px;cursor:pointer}
+/* 상품 입력 */
+.pform{display:grid;grid-template-columns:150px 150px 1fr 1fr auto;gap:10px;align-items:end}
+.pform .field{margin:0}.pform .wide{grid-column:1/-1}.pform .btns{flex-direction:row;gap:6px}
+.pform.compact{grid-template-columns:130px 130px 1fr 1fr auto;margin-top:8px}
+h4.sec{font-size:14px;margin:20px 0 4px;display:flex;gap:8px;align-items:center}
+.ua-row{padding:12px 0;border-top:1px solid #f3e6cc}.ua-row:first-of-type{border-top:0}.ua-name{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+/* 로그인·동의 */
+.agree{margin:4px 0 12px}.agree-row{display:flex;gap:8px;align-items:flex-start;padding:6px 0;cursor:pointer}.agree-row input{margin-top:3px}
+.agree-box{border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin-top:4px}
+.agree details{margin:0 0 6px 24px;font-size:12.5px}.agree summary{color:var(--sub);cursor:pointer}
+.agree dl{margin:6px 0;display:grid;grid-template-columns:72px 1fr;gap:4px 8px}.agree dt{color:var(--sub)}.agree dd{margin:0}
+.req{color:var(--red)}
+.wrap{max-width:1180px;margin:0 auto;padding:24px}
+header.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}header.top h1{font-size:19px;margin:0}
+.center .card{padding:26px}
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .side{position:static;height:auto;flex-direction:row;flex-wrap:nowrap;overflow-x:auto;padding:10px;gap:4px;border-right:0;border-bottom:1px solid var(--line)}
+  .brand,.nav-g,.side select.in{display:none}.nav{white-space:nowrap;width:auto}.side .foot{margin:0;padding:0;border:0;display:flex}
+  .main{padding:16px}.grid2,.pform,.pform.compact{grid-template-columns:1fr}.tbl td,.tbl th{padding:8px 6px}
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// ───────── 설정 ─────────
+// Publishable key 는 브라우저 공개용입니다. secret/service_role 키는 절대 넣지 않습니다.
+const SUPABASE_URL = "https://pqkowzcfqtgmdqtbontt.supabase.co";
+const SUPABASE_KEY = "sb_publishable_TU4m4qAivEUW6Or7A_DCQQ_b40dw0i5";
+const APP_URL = (location.protocol.startsWith("http")) ? location.origin + location.pathname.replace(/[^/]*$/, "") : "";
+
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const html = htm.bind(React.createElement);
+const { useState, useEffect, useMemo, useCallback } = React;
+
+// ───────── 표시 규칙 ─────────
+const ACTION = {
+  LINK:  { label: "링크로 답변", cls: "b-red" },
+  HUMAN: { label: "사람 판단",   cls: "b-amber" },
+  ACT:   { label: "확인+회수",   cls: "b-blue" },
+  ACK:   { label: "확인만",      cls: "b-gray" },
+};
+const PICKUP = {
+  NO_ORIGINAL: { label: "원송장 없음",   cls: "b-gray" },
+  NONE:        { label: "회수송장 없음", cls: "b-red" },
+  PICKED:      { label: "회수 집하",     cls: "b-blue" },
+  IN_TRANSIT:  { label: "회수 이동 중",  cls: "b-blue" },
+  DELIVERED:   { label: "도매처 입고",   cls: "b-green" },
+  UNSUPPORTED: { label: "조회 미지원",   cls: "b-gray" },
+  STOPPED:     { label: "출고중지(회수 없음)", cls: "b-gray" },
+  UNCOLLECTED: { label: "회수 미집화",   cls: "b-red" },
+  ERROR:       { label: "조회 오류",     cls: "b-amber" },
+};
+// 링크 설문에서 고를 답 (쿠팡 설문 선택지: 회수 중 / 입고완료 / 회수하였으나 반품 불가 등)
+function linkAdvice(ret) {
+  if (!ret) return "연결된 반품을 찾지 못했습니다. Wing 반품관리에서 확인하세요.";
+  switch (ret.pickup_state) {
+    case "DELIVERED": return `입고완료 — 반품송장 ${ret.return_invoice} 배송완료 ${fmt(ret.pickup_delivered_at)}`;
+    case "IN_TRANSIT": case "PICKED": return `회수 중 — 반품송장 ${ret.return_invoice} (${ret.pickup_last_event || ""})`;
+    case "NONE": return "미회수 — 도매처 회수 접수가 빠졌을 수 있습니다. 접수 후 답하세요.";
+    case "UNCOLLECTED": return `미회수 — 회수송장 ${ret.return_invoice} 은 나왔지만 기사가 물건을 가져가지 않았습니다(미집화).`;
+    case "NO_ORIGINAL": return "원송장이 없어 판단 불가 — 반품·회수 탭에서 원송장을 입력하세요.";
+    default: return "택배 조회 결과가 없습니다. 직접 확인하세요.";
+  }
+}
+// 쿠팡에 보낼 답변 초안 (보내기 전에 고칠 수 있음)
+function draftReply(q, ret) {
+  if (q.action === "ACT") return "회수 재접수 완료했습니다.";
+  if (!ret) return "";
+  switch (ret.pickup_state) {
+    case "DELIVERED": return `회수 완료, ${fmt(ret.pickup_delivered_at || ret.pickup_last_at, false)} 입고 확인했습니다. (반품송장 ${ret.return_invoice})`;
+    case "IN_TRANSIT": case "PICKED": return `회수 중입니다. (반품송장 ${ret.return_invoice}, ${ret.pickup_last_event || "이동 중"})`;
+    case "NONE": return "회수 접수 진행 중입니다.";
+    default: return "";
+  }
+}
+const ACT_STATUS = { queued: "쿠팡 전송 대기", sending: "쿠팡 전송 중", sent: "쿠팡 전송 완료", failed: "전송 실패" };
+function trackUrl(courier, inv) {
+  if (!inv) return null;
+  const c = (courier || "").replace(/\s/g, "").toUpperCase();
+  if (c.includes("CJ") || c.includes("대한통운")) return "https://trace.cjlogistics.com/next/tracking.html?wblNo=" + inv;
+  if (c.includes("로젠") || c.includes("LOGEN")) return "https://www.ilogen.com/web/personal/trace/" + inv;
+  if (c.includes("롯데") || c.includes("LOTTE")) return "https://www.lotteglogis.com/home/reservation/tracking/linkView?InvNo=" + inv;
+  return null;
+}
+function fmt(ts, withTime = true) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const p = n => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}/${p(d.getDate())}` + (withTime ? ` ${p(d.getHours())}:${p(d.getMinutes())}` : "");
+}
+// 영업일(주말 제외) 기준 경과일
+function bizDaysSince(ts) {
+  if (!ts) return 0;
+  let d = new Date(ts), n = 0; const now = new Date();
+  d.setHours(0, 0, 0, 0);
+  while (d < now) { d.setDate(d.getDate() + 1); if (d <= now && d.getDay() % 6 !== 0) n++; }
+  return Math.max(0, n - 1);
+}
+const isPending = q => !q.done && q.partner_status !== "answered" && !(q.action === "ACK" && q.seller_replied_last);
+const missingPickup = r => (r.pickup_state === "NONE" || r.pickup_state === "UNCOLLECTED") && bizDaysSince(r.return_created_at) >= 1;
+const needRefundCheck = r => (r.pickup_state === "DELIVERED" || r.pickup_state === "STOPPED") && !r.refund_done;
+
+// ───────── 공통 컴포넌트 ─────────
+const Badge = ({ map, k }) => { const m = map[k] || { label: k || "-", cls: "b-gray" }; return html`<span className=${"badge " + m.cls}>${m.label}</span>`; };
+const Inv = ({ courier, inv }) => {
+  if (!inv) return html`<span className="muted">-</span>`;
+  const u = trackUrl(courier, inv);
+  return u ? html`<a className="mono" href=${u} target="_blank" rel="noopener">${inv}</a>` : html`<span className="mono">${inv}</span>`;
+};
+
+// ───────── 로그인 ─────────
+// 동의 문구를 고치면 날짜를 올려서 어느 버전에 동의했는지 구분한다. (소싱 앱과 같은 metadata 키 사용)
+const PRIVACY_VERSION = "2026-12-11";
+const MARKETING_VERSION = "2026-12-11";
+// 연락처 자동 하이픈: 01012345678 → 010-1234-5678
+function formatPhone(v) {
+  const d = v.replace(/\D/g, "").slice(0, 11);
+  if (d.length < 4) return d;
+  if (d.length < 8) return d.slice(0, 3) + "-" + d.slice(3);
+  return d.slice(0, 3) + "-" + d.slice(3, d.length - 4) + "-" + d.slice(-4);
+}
+
+function Auth() {
+  const [mode, setMode] = useState("login");
+  const [email, setEmail] = useState(""), [pw, setPw] = useState(""), [pw2, setPw2] = useState(""), [phone, setPhone] = useState("");
+  const [privacy, setPrivacy] = useState(false), [marketing, setMarketing] = useState(false);
+  const [msg, setMsg] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false);
+  async function submit(e) {
+    e.preventDefault(); setErr(null); setMsg(null); setBusy(true);
+    try {
+      if (mode === "login") {
+        const { error } = await sb.auth.signInWithPassword({ email, password: pw }); if (error) throw error;
+      } else if (mode === "signup") {
+        if (!/^01[016789]-\d{3,4}-\d{4}$/.test(phone)) throw new Error("연락처를 010-0000-0000 형식으로 입력하세요");
+        if (pw !== pw2) throw new Error("비밀번호가 서로 다릅니다");
+        if (!privacy) throw new Error("개인정보 수집·이용에 동의해야 가입할 수 있습니다 (필수)");
+        const now = new Date().toISOString();
+        const data = {
+          phone, privacy_agreed: true, privacy_agreed_at: now, privacy_version: PRIVACY_VERSION,
+          marketing_agreed: marketing, marketing_agreed_at: marketing ? now : null, marketing_version: MARKETING_VERSION,
+        };
+        const { error } = await sb.auth.signUp({ email, password: pw, options: { data, emailRedirectTo: APP_URL } });
+        if (error) throw error; setMsg("가입 확인 메일을 보냈습니다. 메일의 링크를 누른 뒤 로그인하세요.");
+      } else {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: APP_URL }); if (error) throw error;
+        setMsg("비밀번호 재설정 메일을 보냈습니다.");
+      }
+    } catch (x) { setErr(x.message); } finally { setBusy(false); }
+  }
+  return html`<div className="center card">
+    <h2 style=${{ marginTop: 0 }}>셀러 운영센터</h2><p className="muted" style=${{ marginTop: -6 }}>쿠팡 CS 처리 · 주문 처리</p>
+    <form onSubmit=${submit}>
+      <div className="field"><label>${mode === "signup" ? "아이디 (이메일)" : "이메일"}</label><input className="in" type="email" autoComplete="email" placeholder="name@example.com" value=${email} onChange=${e => setEmail(e.target.value)} required /></div>
+      ${mode === "signup" && html`<div className="field"><label>연락처</label><input className="in" type="tel" inputMode="numeric" autoComplete="tel" placeholder="010-0000-0000" value=${phone} onChange=${e => setPhone(formatPhone(e.target.value))} required /></div>`}
+      ${mode !== "reset" && html`<div className="field"><label>비밀번호${mode === "signup" ? " (6자 이상)" : ""}</label><input className="in" type="password" autoComplete=${mode === "signup" ? "new-password" : "current-password"} value=${pw} onChange=${e => setPw(e.target.value)} required minLength="6" /></div>`}
+      ${mode === "signup" && html`<div className="field"><label>비밀번호 확인</label><input className="in" type="password" autoComplete="new-password" value=${pw2} onChange=${e => setPw2(e.target.value)} required minLength="6" /></div>`}
+      ${mode === "signup" && html`<div className="agree">
+        <label className="agree-row"><input type="checkbox" checked=${privacy && marketing} onChange=${e => { setPrivacy(e.target.checked); setMarketing(e.target.checked); }} /><b>전체 동의</b></label>
+        <div className="agree-box">
+          <label className="agree-row"><input type="checkbox" checked=${privacy} onChange=${e => setPrivacy(e.target.checked)} /><span><b className="req">[필수]</b> 개인정보 수집·이용 동의</span></label>
+          <details><summary>내용 보기</summary><dl>
+            <dt>수집 항목</dt><dd>이메일 주소(아이디), 연락처, 비밀번호(암호화 저장)</dd>
+            <dt>이용 목적</dt><dd>회원 식별, 매장 참여 승인, 서비스 제공 및 이용 관련 안내</dd>
+            <dt>보유 기간</dt><dd>회원 탈퇴 또는 이용 종료 시까지 (관계 법령에 보관 의무가 있으면 그 기간)</dd>
+            <dt>제3자 제공</dt><dd>제공하지 않습니다. 데이터는 서비스 운영을 위한 클라우드(Supabase)에 저장됩니다.</dd>
+          </dl><div className="muted">동의를 거부할 수 있으나, 거부하면 회원 식별이 불가능해 서비스를 이용할 수 없습니다.</div></details>
+          <label className="agree-row"><input type="checkbox" checked=${marketing} onChange=${e => setMarketing(e.target.checked)} /><span><span className="muted">[선택]</span> 마케팅 정보 수신 및 활용 동의</span></label>
+          <details><summary>내용 보기</summary><dl>
+            <dt>수집 항목</dt><dd>이메일 주소, 연락처</dd>
+            <dt>이용 목적</dt><dd>신규 기능·서비스 안내, 이벤트·혜택 정보 제공 (이메일·문자·카카오톡)</dd>
+            <dt>보유 기간</dt><dd>동의 철회 또는 회원 탈퇴 시까지</dd>
+          </dl><div className="muted">동의하지 않아도 서비스 이용에는 제한이 없습니다. 동의는 언제든 철회할 수 있습니다.</div></details>
+        </div>
+      </div>`}
+      <button className="btn pri" style=${{ width: "100%" }} disabled=${busy}>${{ login: "로그인", signup: "가입하기", reset: "재설정 메일 보내기" }[mode]}</button>
+    </form>
+    ${err && html`<div className="err">${err}</div>`}${msg && html`<div className="ok">${msg}</div>`}
+    <div className="row" style=${{ marginTop: 12, justifyContent: "space-between" }}>
+      ${mode !== "login" && html`<a href="#" onClick=${e => { e.preventDefault(); setMode("login"); }}>로그인</a>`}
+      ${mode !== "signup" && html`<a href="#" onClick=${e => { e.preventDefault(); setMode("signup"); }}>가입하기</a>`}
+      ${mode !== "reset" && html`<a href="#" onClick=${e => { e.preventDefault(); setMode("reset"); }}>비밀번호를 잊었어요</a>`}
+    </div>
+  </div>`;
+}
+
+// ───────── 매장 만들기 / 참여 ─────────
+function StoreSetup({ onDone, pending }) {
+  const [name, setName] = useState(""), [vendor, setVendor] = useState(""), [code, setCode] = useState("");
+  const [err, setErr] = useState(null), [busy, setBusy] = useState(false);
+  async function create(e) {
+    e.preventDefault(); setErr(null); setBusy(true);
+    const { error } = await sb.rpc("cs_create_store", { p_name: name, p_vendor_id: vendor });
+    setBusy(false); if (error) setErr(error.message.includes("duplicate") ? "이미 등록된 업체코드입니다. 매장 주인에게 초대코드를 받으세요." : error.message); else onDone();
+  }
+  async function join(e) {
+    e.preventDefault(); setErr(null); setBusy(true);
+    const { error } = await sb.rpc("cs_join_store", { p_code: code });
+    setBusy(false); if (error) setErr(error.message); else onDone();
+  }
+  return html`<div className="center">
+    ${pending.length > 0 && html`<div className="card"><b>승인 대기 중</b><div className="muted">${pending.map(p => p.cs_stores?.name).join(", ")} — 매장 주인이 승인하면 보입니다.</div></div>`}
+    <div className="card"><h3 style=${{ marginTop: 0 }}>새 매장 등록</h3>
+      <div className="muted" style=${{ marginBottom: 10 }}>쿠팡 판매자 계정 1개 = 매장 1개. 등록한 사람이 관리자가 됩니다.</div>
+      <form onSubmit=${create}>
+        <div className="field"><label>매장 이름</label><input className="in" value=${name} onChange=${e => setName(e.target.value)} required /></div>
+        <div className="field"><label>쿠팡 업체코드 (Wing 우측 상단, 예: A00012345)</label><input className="in" value=${vendor} onChange=${e => setVendor(e.target.value)} required /></div>
+        <button className="btn pri" disabled=${busy}>등록</button>
+      </form></div>
+    <div className="card"><h3 style=${{ marginTop: 0 }}>초대코드로 참여</h3>
+      <form onSubmit=${join} className="row"><input className="in" placeholder="초대코드 8자리" value=${code} onChange=${e => setCode(e.target.value)} required />
+        <button className="btn" disabled=${busy}>참여 신청</button></form></div>
+    ${err && html`<div className="err">${err}</div>`}
+  </div>`;
+}
+
+// ───────── 오늘 할 일 ─────────
+function Today({ data, go }) {
+  const { inquiries, returns, runs } = data;
+  const pend = inquiries.filter(isPending);
+  const link = pend.filter(q => q.action === "LINK"), human = pend.filter(q => q.action === "HUMAN");
+  const confirm = pend.filter(q => q.action === "ACT" || q.action === "ACK");
+  const missing = returns.filter(missingPickup), noOrig = returns.filter(r => r.pickup_state === "NO_ORIGINAL");
+  const refund = returns.filter(needRefundCheck);
+  const prodPend = (data.products || []).filter(p => !p.answered);
+  const last = runs[0];
+  const stale = !last || (Date.now() - new Date(last.ran_at)) > 6 * 3600e3;
+  const K = (n, l, cls, onClick) => html`<button className=${"kpi " + (n ? cls : "")} onClick=${onClick}><div className="n">${n}</div><div className="l">${l}</div></button>`;
+  return html`<div>
+    ${stale && html`<div className="card" style=${{ borderColor: "var(--amber)" }}><b>수집 프로그램이 6시간 넘게 실행되지 않았습니다.</b>
+      <div className="muted">마지막 실행: ${last ? fmt(last.ran_at) : "없음"} — 아래 숫자가 최신이 아닐 수 있습니다.</div></div>`}
+    <div className="kpis">
+      ${K(link.length, "링크로 답변 (제재 위험)", "red", () => go("inq", "LINK"))}
+      ${K(human.length, "사람 판단 필요", "amber", () => go("inq", "HUMAN"))}
+      ${K(missing.length, "회수 누락 의심 (1영업일↑)", "red", () => go("ret", "MISSING"))}
+      ${K(refund.length, "환불 체크 대기 (입고됨)", "green", () => go("ret", "REFUND"))}
+      ${K(confirm.length, "확인 버튼 대기", "", () => go("inq", "CONFIRM"))}
+      ${K(noOrig.length, "원송장 입력 필요", "", () => go("ret", "NO_ORIGINAL"))}
+      ${K(prodPend.length, "상품 문의 미답변", "amber", () => go("prod"))}
+    </div>
+    <div className="card"><b>최근 수집</b>
+      ${runs.slice(0, 5).map(r => html`<div className="muted" key=${r.id}>${fmt(r.ran_at)} ${r.ok ? "✓" : "✗"} ${r.summary}</div>`)}
+      ${!runs.length && html`<div className="muted">아직 수집 기록이 없습니다. 설치안내의 '수집 프로그램 설정'을 진행하세요.</div>`}
+    </div>
+  </div>`;
+}
+
+// ───────── 고객센터 문의 ─────────
+// 문의 1건의 처리 칸: 웹앱에서 누르면 쿠팡(Wing)까지 처리된다
+function InquiryAction({ q, r, last, reload }) {
+  const [text, setText] = useState(() => draftReply(q, r)), [busy, setBusy] = useState(false);
+  async function send(kind) {
+    const content = text.trim();
+    if (kind === "reply" && (content.length < 2 || content.length > 1000)) { alert("답변은 2~1000자로 입력하세요"); return; }
+    const what = kind === "confirm" ? "'확인완료'" : "아래 답변";
+    if (!confirm(`${what}을(를) 쿠팡에 보냅니다. 보낸 뒤에는 고칠 수 없습니다.` + (kind === "reply" ? "\n\n" + content : ""))) return;
+    setBusy(true);
+    const { error } = await sb.from("cs_actions").insert({ store_id: q.store_id, inquiry_id: q.inquiry_id, kind, content: kind === "reply" ? content : null });
+    if (!error) sb.channel("cs-actions-" + q.store_id).send({ type: "broadcast", event: "new", payload: {} }).catch(() => {}); // PC 전송 프로그램 깨우기
+    setBusy(false); if (error) alert(error.message); else { reload(); setTimeout(reload, 4000); }
+  }
+  async function cancel() {
+    await sb.from("cs_actions").update({ status: "failed", result: "보내기 전에 취소함" }).match({ id: last.id, status: "queued" }); reload();
+  }
+  const waiting = last && (last.status === "queued" || last.status === "sending");
+  return html`<div style=${{ minWidth: 300 }}>
+    ${last && html`<div className=${"act-st " + last.status}>${ACT_STATUS[last.status]} · ${fmt(last.sent_at || last.requested_at)}
+      ${last.result && html`<div className="muted">${last.result}</div>`}
+      ${last.status === "queued" && html` <a href="#" onClick=${e => { e.preventDefault(); cancel(); }}>취소</a>`}</div>`}
+    ${!waiting && !(last && last.status === "sent") && (q.action === "ACK"
+      ? html`<button className="btn pri sm" disabled=${busy} onClick=${() => send("confirm")}>확인완료 → 쿠팡 전송</button>`
+      : html`<div>
+          ${q.action === "LINK" && html`<div className="muted" style=${{ fontSize: 12, marginBottom: 4 }}>① 링크 열기에서 설문 선택 → ② 아래 답변 보내기</div>`}
+          <textarea className="in" rows="2" style=${{ width: "100%", resize: "vertical" }} placeholder="쿠팡에 보낼 답변 (2~1000자)" value=${text} onChange=${e => setText(e.target.value)} />
+          <div className="row" style=${{ marginTop: 4 }}>
+            ${q.link && html`<a className="btn sm" href=${q.link} target="_blank" rel="noopener">링크 열기</a>`}
+            <button className="btn pri sm" disabled=${busy} onClick=${() => send("reply")}>답변 보내기 → 쿠팡</button>
+            ${q.action !== "LINK" && html`<button className="btn sm" disabled=${busy} onClick=${() => send("confirm")}>확인완료만</button>`}
+          </div></div>`)}
+  </div>`;
+}
+
+function Inquiries({ data, filter, setFilter, reload }) {
+  const { inquiries, returns, actions = [], names = {} } = data;
+  const lastAct = useMemo(() => { const m = {}; actions.forEach(a => { if (a.kind !== "product_reply" && !m[a.inquiry_id]) m[a.inquiry_id] = a; }); return m; }, [actions]);
+  const [open, setOpen] = useState(null), [onlyPending, setOnlyPending] = useState(true);
+  const retByOrder = useMemo(() => { const m = {}; returns.forEach(r => { if (!m[r.order_id] || r.return_created_at > m[r.order_id].return_created_at) m[r.order_id] = r; }); return m; }, [returns]);
+  const rows = inquiries.filter(q => (!onlyPending || isPending(q)) && (
+    filter === "ALL" || (filter === "CONFIRM" ? (q.action === "ACT" || q.action === "ACK") : q.action === filter)));
+  const F = (k, l) => html`<button className=${"chip " + (filter === k ? "on" : "")} onClick=${() => setFilter(k)}>${l}</button>`;
+  return html`<div className="card">
+    <div className="filters">${F("ALL", "전체")}${F("LINK", "링크 답변")}${F("HUMAN", "사람 판단")}${F("CONFIRM", "확인 버튼")}
+      <span className="sp"></span><label className="row muted"><input type="checkbox" checked=${onlyPending} onChange=${e => setOnlyPending(e.target.checked)} />처리할 것만</label></div>
+    <div className="muted" style=${{ marginBottom: 8 }}>여기서 누른 확인완료·답변은 쿠팡(Wing)에 바로 전송됩니다 (보통 몇 초 안). 이 PC가 켜져 있어야 보내집니다.</div>
+    <div className="scroll"><table className="tbl"><thead><tr>
+      <th>쿠팡 메시지</th><th>처리</th><th>유형</th><th>고객 · 주문번호 · 상품</th><th>회수 상태</th><th></th></tr></thead><tbody>
+      ${rows.map(q => { const r = retByOrder[q.order_id]; const k = q.inquiry_id; return html`
+        <tr key=${k} className=${q.done ? "dim" : ""}>
+          <td className="muted">${fmt(q.cs_message_at)}</td>
+          <td><${Badge} map=${ACTION} k=${q.action} /></td>
+          <td><a href="#" onClick=${e => { e.preventDefault(); setOpen(open === k ? null : k); }}>${q.type_name}</a>
+            ${open === k && html`<div className="msg">${q.cs_message}</div>`}
+            ${q.action === "LINK" && html`<div className="hint"><b>추천 답:</b> ${linkAdvice(r)}</div>`}</td>
+          <td>${(r && r.customer_name) || names[q.order_id] ? html`<div><b>${(r && r.customer_name) || names[q.order_id]}</b></div>` : ""}<div className="mono">${q.order_id}</div><div className="muted">${(q.product_name || "").slice(0, 40)}</div></td>
+          <td>${r ? html`<${Badge} map=${PICKUP} k=${r.pickup_state} />` : html`<span className="muted">-</span>`}</td>
+          <td>${q.partner_status === "answered" && !lastAct[k]
+              ? html`<span className="muted">쿠팡에서 답변완료</span>`
+              : html`<${InquiryAction} key=${k + ":" + (r ? r.pickup_state : "")} q=${q} r=${r} last=${lastAct[k]} reload=${reload} />`}</td>
+        </tr>`; })}
+      ${!rows.length && html`<tr><td colspan="6" className="muted">해당하는 문의가 없습니다.</td></tr>`}
+    </tbody></table></div></div>`;
+}
+
+// ───────── 상품 고객문의 (상품 페이지 Q&A) ─────────
+function ProductAnswer({ p, last, reload }) {
+  const [text, setText] = useState(""), [busy, setBusy] = useState(false);
+  async function send() {
+    const content = text.trim();
+    if (content.length < 2) { alert("답변을 입력하세요"); return; }
+    if (!confirm("아래 답변을 쿠팡 상품 문의에 등록합니다. 등록 후에는 고칠 수 없습니다.\n\n" + content)) return;
+    setBusy(true);
+    const { error } = await sb.from("cs_actions").insert({ store_id: p.store_id, inquiry_id: p.inquiry_id, kind: "product_reply", content });
+    if (!error) sb.channel("cs-actions-" + p.store_id).send({ type: "broadcast", event: "new", payload: {} }).catch(() => {});
+    setBusy(false); if (error) alert(error.message); else { setText(""); reload(); setTimeout(reload, 4000); }
+  }
+  const waiting = last && (last.status === "queued" || last.status === "sending");
+  return html`<div>
+    ${last && html`<div className=${"act-st " + last.status}>${ACT_STATUS[last.status]} · ${fmt(last.sent_at || last.requested_at)}
+      ${last.status === "failed" && last.result && html`<div className="muted">${last.result}</div>`}</div>`}
+    ${!p.answered && !waiting && html`<div>
+      <textarea className="in" rows="3" style=${{ width: "100%", resize: "vertical" }} placeholder="고객에게 보일 답변" value=${text} onChange=${e => setText(e.target.value)} />
+      <div className="row" style=${{ marginTop: 4 }}><button className="btn pri sm" disabled=${busy} onClick=${send}>답변 보내기 → 쿠팡</button>
+        <span className="muted" style=${{ fontSize: 12 }}>효능·효과를 단정하는 표현은 피하세요 (표시·광고 심의 대상)</span></div></div>`}
+  </div>`;
+}
+
+function ProductInquiries({ data, reload }) {
+  const { products = [], actions = [] } = data;
+  const [onlyPending, setOnlyPending] = useState(true);
+  const lastAct = useMemo(() => { const m = {}; actions.forEach(a => { if (a.kind === "product_reply" && !m[a.inquiry_id]) m[a.inquiry_id] = a; }); return m; }, [actions]);
+  const rows = products.filter(p => !onlyPending || !p.answered);
+  return html`<div className="card">
+    <div className="filters"><b>상품 고객문의</b><span className="muted">상품 페이지에 고객이 남긴 질문 (최근 7일 수집)</span>
+      <span className="sp"></span><label className="row muted"><input type="checkbox" checked=${onlyPending} onChange=${e => setOnlyPending(e.target.checked)} />미답변만</label></div>
+    <div className="scroll"><table className="tbl"><thead><tr><th>문의 시각</th><th>상품</th><th>질문</th><th>답변</th></tr></thead><tbody>
+      ${rows.map(p => html`<tr key=${p.inquiry_id} className=${p.answered ? "dim" : ""}>
+        <td className="muted">${fmt(p.inquiry_at)}</td>
+        <td style=${{ minWidth: 160 }}><div>${(p.product_name || "상품 " + (p.seller_product_id || "")).slice(0, 40)}</div>
+          ${(p.order_ids || []).length > 0 && html`<div className="muted mono">주문 ${p.order_ids.join(", ")}</div>`}</td>
+        <td style=${{ minWidth: 240 }}><div className="msg" style=${{ marginTop: 0 }}>${p.question}</div></td>
+        <td style=${{ minWidth: 300 }}>
+          ${(p.answers || []).map((c, i) => html`<div key=${i} className="hint" style=${{ marginTop: 0, marginBottom: 6 }}>${c.content}<div className="muted" style=${{ fontSize: 12 }}>${fmt(c.at)}</div></div>`)}
+          <${ProductAnswer} p=${p} last=${lastAct[p.inquiry_id]} reload=${reload} /></td>
+      </tr>`)}
+      ${!rows.length && html`<tr><td colspan="4" className="muted">${onlyPending ? "미답변 상품 문의가 없습니다." : "수집된 상품 문의가 없습니다."}</td></tr>`}
+    </tbody></table></div></div>`;
+}
+
+// ───────── 반품 · 회수 ─────────
+function OriginalInput({ r, reload }) {
+  const [courier, setCourier] = useState("CJ 대한통운"), [inv, setInv] = useState("");
+  async function save() {
+    const v = inv.replace(/\D/g, ""); if (v.length < 10) { alert("송장번호를 확인하세요"); return; }
+    const { error } = await sb.from("cs_returns").update({ original_courier: courier, original_invoice: v, original_source: "manual", pickup_state: null, tracked_at: null })
+      .match({ store_id: r.store_id, receipt_id: r.receipt_id });
+    if (error) alert(error.message); else { requestCollect(r.store_id); reload(); }
+  }
+  return html`<div className="row" style=${{ flexWrap: "nowrap" }}>
+    <select className="in" value=${courier} onChange=${e => setCourier(e.target.value)}><option>CJ 대한통운</option><option>로젠택배</option><option>롯데택배</option></select>
+    <input className="in mono" style=${{ width: 130 }} placeholder="원송장" value=${inv} onChange=${e => setInv(e.target.value)} />
+    <button className="btn sm" onClick=${save}>저장</button></div>`;
+}
+// 저장 직후 PC 수신 프로그램에 수집 신호 → 1~2분 안에 회수 상태가 갱신된다
+function requestCollect(storeId) { sb.channel("cs-actions-" + storeId).send({ type: "broadcast", event: "collect", payload: {} }).catch(() => {}); }
+
+// 반품송장 직접 입력 (롯데택배처럼 원송장으로 반품송장을 찾을 수 없을 때)
+function ReturnInput({ r, reload }) {
+  const [open, setOpen] = useState(false), [courier, setCourier] = useState("롯데택배"), [inv, setInv] = useState("");
+  async function save() {
+    const v = inv.replace(/\D/g, ""); if (v.length < 10) { alert("반품송장 번호를 확인하세요"); return; }
+    const { error } = await sb.from("cs_returns").update({ return_courier: courier, return_invoice: v, return_source: "manual", pickup_state: null, tracked_at: null })
+      .match({ store_id: r.store_id, receipt_id: r.receipt_id });
+    if (error) alert(error.message); else { requestCollect(r.store_id); setOpen(false); reload(); }
+  }
+  if (!open) return html`<a href="#" className="muted" style=${{ fontSize: 12 }} onClick=${e => { e.preventDefault(); setOpen(true); }}>반품송장 입력</a>`;
+  return html`<div className="row" style=${{ flexWrap: "nowrap" }}>
+    <select className="in" value=${courier} onChange=${e => setCourier(e.target.value)}><option>롯데택배</option><option>CJ 대한통운</option><option>로젠택배</option></select>
+    <input className="in mono" style=${{ width: 130 }} placeholder="반품송장" value=${inv} onChange=${e => setInv(e.target.value)} />
+    <button className="btn sm" onClick=${save}>저장</button></div>`;
+}
+
+function Returns({ data, filter, setFilter, reload }) {
+  const { returns } = data;
+  const rows = returns.filter(r => ({
+    ACTIVE: !r.refund_done,
+    MISSING: missingPickup(r),
+    MOVING: ["PICKED", "IN_TRANSIT"].includes(r.pickup_state),
+    REFUND: needRefundCheck(r),
+    NO_ORIGINAL: r.pickup_state === "NO_ORIGINAL",
+    ALL: true,
+  })[filter]);
+  async function toggleRefund(r) {
+    const { data: u } = await sb.auth.getUser();
+    await sb.from("cs_returns").update({ refund_done: !r.refund_done, refund_done_by: u.user.id, refund_done_at: new Date().toISOString() })
+      .match({ store_id: r.store_id, receipt_id: r.receipt_id });
+    reload();
+  }
+  async function saveMemo(r, memo) {
+    if ((r.memo || "") === memo) return;
+    await sb.from("cs_returns").update({ memo }).match({ store_id: r.store_id, receipt_id: r.receipt_id }); reload();
+  }
+  const F = (k, l) => html`<button className=${"chip " + (filter === k ? "on" : "")} onClick=${() => setFilter(k)}>${l}</button>`;
+  return html`<div className="card">
+    <div className="filters">${F("ACTIVE", "진행 중")}${F("MISSING", "회수 누락 의심")}${F("MOVING", "회수 이동 중")}${F("REFUND", "환불 체크 대기")}${F("NO_ORIGINAL", "원송장 없음")}${F("ALL", "전체")}</div>
+    <div className="muted" style=${{ marginBottom: 8 }}>회수 상태는 수집 프로그램이 택배사 공식 조회로 자동 판정합니다. 사람이 할 일은 <b>환불 체크</b>뿐입니다.</div>
+    <div className="scroll"><table className="tbl"><thead><tr>
+      <th>반품 접수</th><th>고객 · 주문번호 · 상품</th><th>쿠팡</th><th>원송장</th><th>반품송장</th><th>회수 상태</th><th>환불</th><th>메모</th></tr></thead><tbody>
+      ${rows.map(r => html`<tr key=${r.receipt_id} className=${r.refund_done ? "dim" : ""}>
+        <td><div>${fmt(r.return_created_at, false)}</div>${missingPickup(r) && html`<span className="badge b-red">${bizDaysSince(r.return_created_at)}영업일 경과</span>`}</td>
+        <td style=${{ minWidth: 220 }}>${r.customer_name && html`<div><b>${r.customer_name}</b></div>`}<div className="mono">${r.order_id}</div><div className="muted">${(r.product_name || "").slice(0, 36)}</div><div className="muted">${r.reason_text || ""}</div></td>
+        <td>${r.coupang_refunded ? html`<span className="badge b-amber">쿠팡 환불됨</span>` : html`<span className="badge b-gray">${r.receipt_status === "RETURNS_UNCHECKED" ? "반품접수" : (r.receipt_status || "")}</span>`}</td>
+        <td>${r.original_invoice ? html`<${Inv} courier=${r.original_courier} inv=${r.original_invoice} /><div className="muted">${r.original_courier || ""}${r.original_source === "manual" ? " · 직접입력" : ""}</div>` : html`<${OriginalInput} r=${r} reload=${reload} />`}</td>
+        <td><${Inv} courier=${r.return_courier || r.original_courier} inv=${r.return_invoice} />
+          ${r.original_invoice && r.pickup_state !== "DELIVERED" && html`<div><${ReturnInput} r=${r} reload=${reload} /></div>`}</td>
+        <td><${Badge} map=${PICKUP} k=${r.pickup_state || "NO_ORIGINAL"} />
+          <div className="muted">${r.pickup_last_event || ""} ${fmt(r.pickup_last_at)}</div></td>
+        <td><label className="row"><input type="checkbox" checked=${r.refund_done} onChange=${() => toggleRefund(r)} />${r.refund_done ? fmt(r.refund_done_at, false) : ""}</label></td>
+        <td><input className="in" style=${{ width: 140 }} defaultValue=${r.memo || ""} onBlur=${e => saveMemo(r, e.target.value)} /></td>
+      </tr>`)}
+      ${!rows.length && html`<tr><td colspan="8" className="muted">해당하는 반품이 없습니다.</td></tr>`}
+    </tbody></table></div></div>`;
+}
+
+// ───────── 설정 ─────────
+function Settings({ store, me, reload }) {
+  const [members, setMembers] = useState([]);
+  const isOwner = me.role === "owner";
+  const load = useCallback(async () => {
+    const { data } = await sb.from("cs_members").select("*").eq("store_id", store.id).order("created_at");
+    setMembers(data || []);
+  }, [store.id]);
+  useEffect(() => { load(); }, [load]);
+  async function setStatus(m, status) { await sb.from("cs_members").update({ status }).match({ store_id: m.store_id, user_id: m.user_id }); load(); }
+  async function remove(m) { if (confirm(`${m.name || m.email} 님을 매장에서 내보낼까요?`)) { await sb.from("cs_members").delete().match({ store_id: m.store_id, user_id: m.user_id }); load(); } }
+  return html`<div>
+    <div className="card"><b>매장 정보</b>
+      <div>이름: ${store.name} · 업체코드: <span className="mono">${store.vendor_id}</span></div>
+      <div>초대코드: <span className="mono" style=${{ fontSize: 16, fontWeight: 700 }}>${store.invite_code}</span> <span className="muted">— 직원에게 알려주면 참여 신청할 수 있습니다</span></div>
+      <div className="muted" style=${{ marginTop: 8 }}>수집 프로그램 .env 에 넣을 매장 ID: <span className="mono">${store.id}</span></div>
+    </div>
+    <div className="card"><b>멤버</b>
+      <table className="tbl"><tbody>${members.map(m => html`<tr key=${m.user_id}>
+        <td>${m.email}</td><td className="muted">${m.phone || ""}</td><td>${m.role === "owner" ? "관리자" : "직원"}</td>
+        <td className="muted">${m.marketing_agreed ? "마케팅 동의" : ""}</td>
+        <td>${m.status === "approved" ? html`<span className="badge b-green">승인</span>` : html`<span className="badge b-amber">대기</span>`}</td>
+        <td>${isOwner && m.role !== "owner" && html`<div className="row">
+          ${m.status !== "approved" && html`<button className="btn sm pri" onClick=${() => setStatus(m, "approved")}>승인</button>`}
+          <button className="btn sm" onClick=${() => remove(m)}>${m.status === "approved" ? "내보내기" : "거절"}</button></div>`}</td></tr>`)}
+      </tbody></table></div>
+  </div>`;
+}
+
+// ───────── 앱 ─────────
+function App() {
+  const [session, setSession] = useState(undefined);
+  const [stores, setStores] = useState(null), [storeId, setStoreId] = useState(localStorage.getItem("cs_store") || "");
+  const [data, setData] = useState({ inquiries: [], returns: [], runs: [] }), [loading, setLoading] = useState(false);
+  const [tab, setTabRaw] = useState(localStorage.getItem("cs_tab") || "today"), [inqFilter, setInqFilter] = useState("ALL"), [retFilter, setRetFilter] = useState("ACTIVE");
+  const setTab = t => { setTabRaw(t); localStorage.setItem("cs_tab", t); window.scrollTo(0, 0); };
+  const [products, setProducts] = useState([]), [suppliers, setSuppliers] = useState(OP_BUILTIN);
+
+  useEffect(() => {
+    sb.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data: sub } = sb.auth.onAuthStateChange((_e, s) => setTimeout(() => setSession(s), 0)); // 콜백 안에서 DB 조회하면 잠금 → 분리
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  const loadStores = useCallback(async () => {
+    const { data: u } = await sb.auth.getUser();
+    const { data } = await sb.from("cs_members").select("store_id,role,status,cs_stores(*)").eq("user_id", u.user.id);
+    setStores(data || []);
+  }, []);
+  useEffect(() => { if (session) loadStores(); else setStores(null); }, [session, loadStores]);
+
+  const approved = (stores || []).filter(s => s.status === "approved");
+  const cur = approved.find(s => s.store_id === storeId) || approved[0];
+
+  const loadData = useCallback(async () => {
+    if (!cur) return; setLoading(true);
+    const since = new Date(Date.now() - 45 * 86400e3).toISOString();
+    const [i, r, n, a, pq] = await Promise.all([
+      sb.from("cs_inquiries").select("*").eq("store_id", cur.store_id).gte("inquiry_at", since).order("cs_message_at", { ascending: false }).limit(1000),
+      sb.from("cs_returns").select("*").eq("store_id", cur.store_id).gte("return_created_at", since).order("return_created_at", { ascending: false }).limit(1000),
+      sb.from("cs_runs").select("*").eq("store_id", cur.store_id).order("ran_at", { ascending: false }).limit(10),
+      sb.from("cs_actions").select("*").eq("store_id", cur.store_id).gte("requested_at", since).order("requested_at", { ascending: false }).limit(1000),
+      sb.from("cs_product_inquiries").select("*").eq("store_id", cur.store_id).gte("inquiry_at", since).order("inquiry_at", { ascending: false }).limit(500),
+    ]);
+    const ids = [...new Set((i.data || []).map(x => x.order_id))].slice(0, 300), names = {};
+    if (ids.length) {
+      const { data: sh } = await sb.from("cs_shipments").select("order_id,customer_name").eq("store_id", cur.store_id).in("order_id", ids);
+      (sh || []).forEach(x => { if (x.customer_name) names[x.order_id] = x.customer_name; });
+    }
+    setData({ inquiries: i.data || [], returns: r.data || [], runs: n.data || [], actions: a.data || [], names, products: pq.data || [] }); setLoading(false);
+  }, [cur && cur.store_id]);
+  useEffect(() => { loadData(); }, [loadData]);
+  const loadProducts = useCallback(async () => {
+    if (!cur) return;
+    const { data, error } = await sb.from("op_products").select("*").eq("store_id", cur.store_id).order("supplier").order("updated_at");
+    if (!error) setProducts(data || []);
+  }, [cur && cur.store_id]);
+  useEffect(() => { loadProducts(); }, [loadProducts]);
+  // 도매처: 처음 쓰는 가게면 엠에스·77바이오·유픽을 기본으로 넣는다
+  const loadSuppliers = useCallback(async () => {
+    if (!cur) return;
+    let { data, error } = await sb.from("op_suppliers").select("*").eq("store_id", cur.store_id).order("sort").order("updated_at");
+    if (error) { opSetSuppliers(OP_BUILTIN); setSuppliers(OP_BUILTIN); return; }   // 표가 아직 없음(SQL 전)
+    if (!data.length) {
+      await sb.from("op_suppliers").insert(OP_BUILTIN.map(b => ({ ...b, store_id: cur.store_id })));
+      ({ data } = await sb.from("op_suppliers").select("*").eq("store_id", cur.store_id).order("sort").order("updated_at"));
+    }
+    const act = (data || []).filter(x => x.active);
+    opSetSuppliers(act); setSuppliers(act);
+  }, [cur && cur.store_id]);
+  useEffect(() => { loadSuppliers(); }, [loadSuppliers]);
+  useEffect(() => { const t = setInterval(loadData, 60e3); return () => clearInterval(t); }, [loadData]);
+
+  // '지금 수집': PC 수신 프로그램에 신호 → collect.py 실행. 새 실행 기록이 생길 때까지 10초마다 확인
+  const [collectAt, setCollectAt] = useState(null);
+  async function collectNow() {
+    const res = await sb.channel("cs-actions-" + cur.store_id).send({ type: "broadcast", event: "collect", payload: {} }).catch(() => "error");
+    if (res !== "ok") { alert("수집 요청을 보내지 못했습니다. 잠시 뒤 다시 눌러 주세요."); return; }
+    setCollectAt(Date.now());
+  }
+  useEffect(() => {
+    if (!collectAt) return;
+    const latest = data.runs && data.runs[0] && new Date(data.runs[0].ran_at).getTime();
+    if (latest && latest > collectAt - 5000) { setCollectAt(null); return; }
+    if (Date.now() - collectAt > 6 * 60e3) { setCollectAt(null); alert("6분이 지나도 수집 결과가 없습니다. PC가 켜져 있는지 확인하세요."); return; }
+    const t = setTimeout(loadData, 10e3); return () => clearTimeout(t);
+  }, [collectAt, data]);
+
+  if (session === undefined) return html`<div className="center muted">불러오는 중…</div>`;
+  if (!session) return html`<${Auth} />`;
+  if (stores === null) return html`<div className="center muted">불러오는 중…</div>`;
+  if (!cur) return html`<div className="wrap"><header className="top"><h1>셀러 운영센터</h1><span className="sp"></span>
+    <button className="btn" onClick=${() => sb.auth.signOut()}>로그아웃</button></header>
+    <${StoreSetup} pending=${(stores || []).filter(s => s.status === "pending")} onDone=${loadStores} /></div>`;
+
+  const go = (t, f) => { setTab(t); if (t === "inq") setInqFilter(f); else if (t === "ret") setRetFilter(f); };
+  const pendInq = (data.inquiries || []).filter(isPending).length;
+  const pendProd = (data.products || []).filter(p => !p.answered).length;
+  const missRet = (data.returns || []).filter(missingPickup).length;
+  const N = (k, ic, l, cnt) => html`<button key=${k} className=${"nav" + (tab === k ? " on" : "")} onClick=${() => setTab(k)}>
+    <span className="ic">${ic}</span>${l}${cnt ? html`<span className="cnt">${cnt}</span>` : ""}</button>`;
+  const TITLE = { today: "오늘 할 일", inq: "고객센터 문의", prod: "상품 문의", ret: "반품 · 회수", orders: "", waybill: "", products: "", suppliers: "", set: "설정" };
+  const isCS = ["today", "inq", "prod", "ret"].includes(tab);
+  return html`<div className="shell">
+    <aside className="side">
+      <div className="brand"><div className="logo">C</div><div><b>셀러 운영센터</b><span className="muted">${cur.cs_stores.name}</span></div></div>
+      ${approved.length > 1 && html`<select className="in" value=${cur.store_id} onChange=${e => { setStoreId(e.target.value); localStorage.setItem("cs_store", e.target.value); }}>
+        ${approved.map(s => html`<option key=${s.store_id} value=${s.store_id}>${s.cs_stores.name}</option>`)}</select>`}
+      <div className="nav-g">CS 처리</div>
+      ${N("today", "◎", "오늘 할 일")}${N("inq", "✉", "고객센터 문의", pendInq)}${N("prod", "?", "상품 문의", pendProd)}${N("ret", "↺", "반품 · 회수", missRet)}
+      <div className="nav-g">주문 처리</div>
+      ${N("orders", "▤", "발주 파일 만들기")}${N("waybill", "⇄", "송장 취합")}${N("products", "≡", "상품 목록")}${N("suppliers", "⌂", "도매처 관리")}
+      <div className="foot">${N("set", "⚙", "설정")}<button className="nav" onClick=${() => sb.auth.signOut()}><span className="ic">⎋</span>로그아웃</button></div>
+    </aside>
+    <main className="main">
+      ${TITLE[tab] && html`<div className="topbar"><h1>${TITLE[tab]}</h1><span className="sp"></span>
+        ${isCS && html`<span className="muted">${data.runs && data.runs[0] ? "마지막 수집 " + fmt(data.runs[0].ran_at) : ""}</span>
+          <button className="btn pri" onClick=${collectNow} disabled=${!!collectAt} title="쿠팡에서 문의·반품을 지금 새로 가져옵니다 (1~2분)">${collectAt ? "쿠팡에서 가져오는 중…" : "지금 수집"}</button>
+          <button className="btn" onClick=${loadData} disabled=${loading}>${loading ? "불러오는 중" : "새로고침"}</button>`}</div>`}
+      ${tab === "today" && html`<${Today} data=${data} go=${go} />`}
+      ${tab === "inq" && html`<${Inquiries} data=${data} filter=${inqFilter} setFilter=${setInqFilter} reload=${loadData} />`}
+      ${tab === "prod" && html`<${ProductInquiries} data=${data} reload=${loadData} />`}
+      ${tab === "ret" && html`<${Returns} data=${data} filter=${retFilter} setFilter=${setRetFilter} reload=${loadData} />`}
+      ${tab === "orders" && html`<${OrderFiles} store=${cur.cs_stores} products=${products} reloadProducts=${loadProducts} suppliers=${suppliers} />`}
+      ${tab === "waybill" && html`<${WaybillCollect} store=${cur.cs_stores} products=${products} suppliers=${suppliers} />`}
+      ${tab === "suppliers" && html`<${SupplierManager} store=${cur.cs_stores} suppliers=${suppliers} products=${products} reload=${loadSuppliers} reloadProducts=${loadProducts} />`}
+      ${tab === "products" && html`<${ProductList} store=${cur.cs_stores} products=${products} reload=${loadProducts} />`}
+      ${tab === "set" && html`<${Settings} store=${cur.cs_stores} me=${cur} reload=${loadStores} />`}
+    </main>
+  </div>`;
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(html`<${App} />`);
+</script>
+</body>
+</html>
