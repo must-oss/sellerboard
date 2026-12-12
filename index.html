@@ -353,6 +353,8 @@ function Today({ data, go }) {
 
 // ───────── 고객센터 문의 ─────────
 // 문의 1건의 처리 칸: 웹앱에서 누르면 쿠팡(Wing)까지 처리된다
+// 쿠팡(Wing)에서 답변 입력 없이 '확인완료'만 가능한 유형
+const CONFIRM_ONLY = new Set(["MANUAL_RETURN_NOTICE"]);
 function InquiryAction({ q, r, last, reload }) {
   const [text, setText] = useState(() => draftReply(q, r)), [busy, setBusy] = useState(false);
   async function send(kind) {
@@ -373,8 +375,9 @@ function InquiryAction({ q, r, last, reload }) {
     ${last && html`<div className=${"act-st " + last.status}>${ACT_STATUS[last.status]} · ${fmt(last.sent_at || last.requested_at)}
       ${last.result && html`<div className="muted">${last.result}</div>`}
       ${last.status === "queued" && html` <a href="#" onClick=${e => { e.preventDefault(); cancel(); }}>취소</a>`}</div>`}
-    ${!waiting && !(last && last.status === "sent") && (q.action === "ACK"
-      ? html`<button className="btn pri sm" disabled=${busy} onClick=${() => send("confirm")}>확인완료 → 쿠팡 전송</button>`
+    ${!waiting && !(last && last.status === "sent") && (q.action === "ACK" || CONFIRM_ONLY.has(q.type_code)
+      ? html`<div><button className="btn pri sm" disabled=${busy} onClick=${() => send("confirm")}>확인완료 → 쿠팡 전송</button>
+          ${CONFIRM_ONLY.has(q.type_code) && html`<div className="muted" style=${{ fontSize: 12, marginTop: 4 }}>쿠팡에서 답변 입력이 안 되는 문의입니다. 회수 접수 후 반품 · 회수 화면에서 회수송장을 넣어 주세요.</div>`}</div>`
       : html`<div>
           ${q.action === "LINK" && html`<div className="muted" style=${{ fontSize: 12, marginBottom: 4 }}>① 링크 열기에서 설문 선택 → ② 아래 답변 보내기</div>`}
           <textarea className="in" rows="2" style=${{ width: "100%", resize: "vertical" }} placeholder="쿠팡에 보낼 답변 (2~1000자)" value=${text} onChange=${e => setText(e.target.value)} />
