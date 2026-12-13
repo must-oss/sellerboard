@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>셀러 운영센터 — 쿠팡 CS · 주문처리</title>
+<title>셀러보드 — 쿠팡 CS · 주문처리</title>
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js"></script>
@@ -255,7 +255,7 @@ function Auth() {
     } catch (x) { setErr(x.message); } finally { setBusy(false); }
   }
   return html`<div className="center card">
-    <h2 style=${{ marginTop: 0 }}>셀러 운영센터</h2><p className="muted" style=${{ marginTop: -6 }}>쿠팡 CS 처리 · 주문 처리</p>
+    <h2 style=${{ marginTop: 0 }}>셀러보드</h2><p className="muted" style=${{ marginTop: -6 }}>쿠팡 CS 처리 · 주문 처리</p>
     <form onSubmit=${submit}>
       <div className="field"><label>${mode === "signup" ? "아이디 (이메일)" : "이메일"}</label><input className="in" type="email" autoComplete="email" placeholder="name@example.com" value=${email} onChange=${e => setEmail(e.target.value)} required /></div>
       ${mode === "signup" && html`<div className="field"><label>연락처</label><input className="in" type="tel" inputMode="numeric" autoComplete="tel" placeholder="010-0000-0000" value=${phone} onChange=${e => setPhone(formatPhone(e.target.value))} required /></div>`}
@@ -665,7 +665,7 @@ function App() {
   const isCS = ["today", "inq", "prod", "ret"].includes(tab);
   return html`<div className="shell">
     <aside className="side">
-      <div className="brand"><div className="logo">C</div><div><b>셀러 운영센터</b><span className="muted">${cur.cs_stores.name}</span></div></div>
+      <div className="brand"><div className="logo">S</div><div><b>셀러보드</b><span className="muted">${cur.cs_stores.name}</span></div></div>
       ${approved.length > 1 && html`<select className="in" value=${cur.store_id} onChange=${e => { setStoreId(e.target.value); localStorage.setItem("cs_store", e.target.value); }}>
         ${approved.map(s => html`<option key=${s.store_id} value=${s.store_id}>${s.cs_stores.name}</option>`)}</select>`}
       <div className="nav-g">CS 처리</div>
