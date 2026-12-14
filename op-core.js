@@ -222,7 +222,8 @@
     if (/(전화|연락처|휴대폰|핸드폰)/.test(h) && !/2$/.test(h)) return "t";
     if (/수량/.test(h)) return "q";
     if (/상품명|상품정보/.test(h)) return "p";
-    if (/수령|받는|수취|주문자명|이름|고객명/.test(h)) return "n";
+    if (/주소|우편|메시지|메세지|요청/.test(h)) return "";   // '수령자주소'가 이름으로 잡히지 않게
+    if (/수령|받는|수취|주문자명|이름|고객명|^이남$/.test(h)) return "n";
     return "";
   }
   const isGuideRow = r => r.some(v => /\[필수\]|\[선택\]|입력예시|예시행|입력\s*해\s*주세요|필수\s*입력/.test(str(v)));
@@ -364,24 +365,43 @@
   function matchWaybills(orders, waybills, opts = {}) {
     const done = opts.done || new Set(), manual = opts.manual || {};
     const used = new Set(), result = [];
+    // 송장 1줄이 담을 수 있는 수량: 도매처가 같은 사람의 주문 여러 건을 1줄(수량 합)로 합친 경우 그 송장을 나눠 쓴다
+    const left = waybills.map(w => { const q = parseInt(w.q, 10); return isNaN(q) || q < 1 ? 1 : q; });
+    const owner = {};   // 송장 → 처음 그 송장을 쓴 주문
     const nameCount = {}; orders.forEach(o => { const k = normName(o["수취인이름"]); nameCount[k] = (nameCount[k] || 0) + 1; });
     orders.forEach((o, i) => {
       const id = o["주문번호"];
       const isDone = done.has(id);
       if (!isDone && manual[id] && digits(manual[id].w)) { result.push({ i, o, status: "ok", how: "직접 입력", w: { w: digits(manual[id].w), c: normCourier(manual[id].c), src: "직접 입력", q: "" } }); return; }
       const name = normName(o["수취인이름"]), tel = digits(o["수취인전화번호"]), buyer = normName(o["구매자"]);
-      const free = waybills.map((w, k) => k).filter(k => !used.has(k));
+      const free = waybills.map((w, k) => k).filter(k => left[k] > 0);
       let how = "주문번호", m = free.filter(k => waybills[k].no && waybills[k].no === digits(id));
       if (!m.length) { how = "이름+전화"; m = free.filter(k => waybills[k].nn && (waybills[k].nn === name || waybills[k].nn === buyer) && tel && (tel === waybills[k].tt || tel === waybills[k].tt2 || (!waybills[k].tt && waybills[k].t4.length === 4 && tel.endsWith(waybills[k].t4)))); }
       if (!m.length) { how = "전화만"; m = free.filter(k => tel && (tel === waybills[k].tt || tel === waybills[k].tt2)); }
       if (!m.length) { how = "이름만"; m = free.filter(k => !waybills[k].tt && !waybills[k].t4 && waybills[k].nn && (waybills[k].nn === name || waybills[k].nn === buyer) && (nameCount[waybills[k].nn] || 0) <= 1); }
       // 이미 올린 주문: 그 송장은 '쓴 것'으로만 잡고(→ '쿠팡에 없는 송장'에 안 섞이게) 파일에는 넣지 않는다
-      if (isDone) { if (m.length === 1) used.add(m[0]); result.push({ i, o, status: "done" }); return; }
+      if (isDone) { if (m.length === 1) { used.add(m[0]); left[m[0]] -= orderQty(o); owner[m[0]] = owner[m[0]] || o; } result.push({ i, o, status: "done" }); return; }
       if (m.length !== 1) { result.push({ i, o, status: "none", candidates: m.length }); return; }
-      used.add(m[0]); const w = waybills[m[0]];
-      const need = orderQty(o), q = parseInt(w.q, 10);
-      result.push({ i, o, status: "ok", how, w, qtyMismatch: !isNaN(q) && q !== need, need });
+      used.add(m[0]); const w = waybills[m[0]], need = orderQty(o);
+      left[m[0]] -= need; owner[m[0]] = owner[m[0]] || o;
+      result.push({ i, o, status: "ok", how, w, k: m[0], need });
     });
+    // 합쳐진 송장: 쿠팡은 주문마다 안심번호가 달라서, 도매처가 같은 분의 주문 여러 건을 1줄로 합치면 두 번째 주문은 전화가 안 맞는다
+    //  → 수량이 남은 송장 중 그 송장을 쓴 주문과 '수취인 이름 + 주소'가 같으면 같은 송장을 붙인다
+    const addrOf = o => normSpace(str(o["수취인 주소"]));
+    result.forEach(x => {
+      if (x.status !== "none") return;
+      const o = x.o, need = orderQty(o), name = normName(o["수취인이름"]);
+      const m = waybills.map((w, k) => k).filter(k => left[k] >= need && owner[k] && normName(owner[k]["수취인이름"]) === name && addrOf(owner[k]) && addrOf(owner[k]) === addrOf(o));
+      if (m.length !== 1) return;
+      left[m[0]] -= need; used.add(m[0]);
+      Object.assign(x, { status: "ok", how: "합쳐진 송장(같은 이름·주소)", w: waybills[m[0]], k: m[0], need }); delete x.candidates;
+    });
+    // 수량 검사: 송장 1줄의 수량 = 그 송장을 쓴 주문들의 수량 합 (합쳐진 경우 포함)
+    const sum = {}; result.forEach(x => { if (x.k !== undefined) sum[x.k] = (sum[x.k] || 0) + x.need; });
+    const share = {}; result.forEach(x => { if (x.k !== undefined) share[x.k] = (share[x.k] || 0) + 1; });
+    result.forEach(x => { if (x.k === undefined) return; const q = parseInt(x.w.q, 10);
+      x.qtyMismatch = !isNaN(q) && q !== sum[x.k]; if (share[x.k] > 1) x.merged = share[x.k]; delete x.k; });
     const unused = waybills.filter((w, k) => !used.has(k));
     return { result, unused };
   }
