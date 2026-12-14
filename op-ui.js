@@ -232,6 +232,8 @@ function WaybillCollect({ store, products, suppliers }) {
     const { count } = await sb.from("op_runs").select("id", { count: "exact", head: true }).eq("store_id", store.id).eq("kind", "waybill").gte("ran_at", since);
     const f = OPCore.makeUploadFile(m, new Date(), count ? `_${count + 1}차` : "");
     saveBytes(f.filename, f.bytes);
+    // 방금 파일에 넣은 주문은 바로 '이미 올림' 처리 → 같은 화면에서 송장을 더 올려 다시 받아도 중복으로 안 들어감
+    setDone(d => new Set([...d, ...ok.map(x => String(x.o["주문번호"]))])); setUseDone(true);
     // 원송장 기록: CS 반품 회수 추적과 같은 날 2차 업로드 건너뛰기에 쓴다
     const rows = ok.map(x => ({ store_id: store.id, shipment_box_id: +x.o["묶음배송번호"] || +x.o["주문번호"], order_id: +x.o["주문번호"], courier: x.w.c, invoice_no: x.w.w,
       product_name: x.o["등록상품명"], customer_name: x.o["수취인이름"] || null, source: "upload", status: "UPLOAD", updated_at: new Date().toISOString() }));
