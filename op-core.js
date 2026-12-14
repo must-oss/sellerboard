@@ -365,14 +365,16 @@
     const nameCount = {}; orders.forEach(o => { const k = normName(o["수취인이름"]); nameCount[k] = (nameCount[k] || 0) + 1; });
     orders.forEach((o, i) => {
       const id = o["주문번호"];
-      if (done.has(id)) { result.push({ i, o, status: "done" }); return; }
-      if (manual[id] && digits(manual[id].w)) { result.push({ i, o, status: "ok", how: "직접 입력", w: { w: digits(manual[id].w), c: normCourier(manual[id].c), src: "직접 입력", q: "" } }); return; }
+      const isDone = done.has(id);
+      if (!isDone && manual[id] && digits(manual[id].w)) { result.push({ i, o, status: "ok", how: "직접 입력", w: { w: digits(manual[id].w), c: normCourier(manual[id].c), src: "직접 입력", q: "" } }); return; }
       const name = normName(o["수취인이름"]), tel = digits(o["수취인전화번호"]), buyer = normName(o["구매자"]);
       const free = waybills.map((w, k) => k).filter(k => !used.has(k));
       let how = "주문번호", m = free.filter(k => waybills[k].no && waybills[k].no === digits(id));
       if (!m.length) { how = "이름+전화"; m = free.filter(k => waybills[k].nn === name && tel && (tel === waybills[k].tt || tel === waybills[k].tt2)); }
       if (!m.length) { how = "전화만"; m = free.filter(k => tel && (tel === waybills[k].tt || tel === waybills[k].tt2)); }
       if (!m.length) { how = "이름만"; m = free.filter(k => !waybills[k].tt && waybills[k].nn && (waybills[k].nn === name || waybills[k].nn === buyer) && (nameCount[waybills[k].nn] || 0) <= 1); }
+      // 이미 올린 주문: 그 송장은 '쓴 것'으로만 잡고(→ '쿠팡에 없는 송장'에 안 섞이게) 파일에는 넣지 않는다
+      if (isDone) { if (m.length === 1) used.add(m[0]); result.push({ i, o, status: "done" }); return; }
       if (m.length !== 1) { result.push({ i, o, status: "none", candidates: m.length }); return; }
       used.add(m[0]); const w = waybills[m[0]];
       const need = orderQty(o), q = parseInt(w.q, 10);
