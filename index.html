@@ -395,7 +395,12 @@ function InquiryAction({ q, r, last, reload }) {
 
 function Inquiries({ data, filter, setFilter, reload }) {
   const { inquiries, returns, actions = [], names = {} } = data;
-  const lastAct = useMemo(() => { const m = {}; actions.forEach(a => { if (a.kind !== "product_reply" && !m[a.inquiry_id]) m[a.inquiry_id] = a; }); return m; }, [actions]);
+  // 보낸 뒤에 쿠팡이 새 메시지(재댓글)를 달았으면 그 전송 기록은 지난 일 → 버튼을 다시 보여준다
+  const lastAct = useMemo(() => {
+    const m = {}; actions.forEach(a => { if (a.kind !== "product_reply" && !m[a.inquiry_id]) m[a.inquiry_id] = a; });
+    inquiries.forEach(q => { const a = m[q.inquiry_id]; if (a && a.status === "sent" && q.cs_message_at && new Date(q.cs_message_at) > new Date(a.sent_at || a.requested_at)) delete m[q.inquiry_id]; });
+    return m;
+  }, [actions, inquiries]);
   const [open, setOpen] = useState(null), [onlyPending, setOnlyPending] = useState(true);
   const retByOrder = useMemo(() => { const m = {}; returns.forEach(r => { if (!m[r.order_id] || r.return_created_at > m[r.order_id].return_created_at) m[r.order_id] = r; }); return m; }, [returns]);
   const rows = inquiries.filter(q => (!onlyPending || isPending(q)) && (
