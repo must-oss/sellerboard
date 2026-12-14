@@ -370,7 +370,7 @@
       const name = normName(o["수취인이름"]), tel = digits(o["수취인전화번호"]), buyer = normName(o["구매자"]);
       const free = waybills.map((w, k) => k).filter(k => !used.has(k));
       let how = "주문번호", m = free.filter(k => waybills[k].no && waybills[k].no === digits(id));
-      if (!m.length) { how = "이름+전화"; m = free.filter(k => waybills[k].nn === name && tel && (tel === waybills[k].tt || tel === waybills[k].tt2)); }
+      if (!m.length) { how = "이름+전화"; m = free.filter(k => waybills[k].nn && (waybills[k].nn === name || waybills[k].nn === buyer) && tel && (tel === waybills[k].tt || tel === waybills[k].tt2)); }
       if (!m.length) { how = "전화만"; m = free.filter(k => tel && (tel === waybills[k].tt || tel === waybills[k].tt2)); }
       if (!m.length) { how = "이름만"; m = free.filter(k => !waybills[k].tt && waybills[k].nn && (waybills[k].nn === name || waybills[k].nn === buyer) && (nameCount[waybills[k].nn] || 0) <= 1); }
       // 이미 올린 주문: 그 송장은 '쓴 것'으로만 잡고(→ '쿠팡에 없는 송장'에 안 섞이게) 파일에는 넣지 않는다
