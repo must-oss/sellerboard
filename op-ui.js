@@ -100,10 +100,11 @@ function ProductList({ store, products, reload }) {
 }
 
 // 미배정 상품 → 그 자리에서 상품 목록에 추가
-function UnassignedBox({ storeId, items, onSaved }) {
+function UnassignedBox({ storeId, items, onSaved, onDownload, orderCount }) {
   const [open, setOpen] = useState(null);
   return html`<div className="card warn">
-    <h3>상품 목록에 없는 상품 ${items.length}종</h3>
+    <div className="card-head"><h3>상품 목록에 없는 상품 ${items.length}종 · 주문 ${orderCount}건</h3>
+      <button className="btn" onClick=${onDownload}>미배정 주문 ${orderCount}건 엑셀 받기</button></div>
     <p className="muted">어느 발주 파일에도 넣지 않았습니다. 도매처를 정해 주면 바로 다시 나눕니다. 보내지 않는 상품은 '발주 안 함'으로 두면 다음부터 묻지 않습니다.</p>
     ${items.map(([name, n]) => html`<div key=${name} className="ua-row">
       <div className="ua-name"><b>${name}</b> <span className="badge b-amber">${n}건</span></div>
@@ -145,6 +146,9 @@ function OrderFiles({ store, products, reloadProducts, suppliers }) {
       sb.from("op_runs").insert({ store_id: store.id, kind: "order", summary: { supplier: sup, orders: by[sup].length, qty: by[sup].reduce((n, x) => n + x.qty, 0), total: assigned.length, file: f.filename } }).then(() => {});
     }
   }
+  function downloadUnassigned() {
+    try { const f = OPCore.makeUnassignedFile(assigned); saveBytes(f.filename, f.bytes); } catch (e) { alert(e.message); }
+  }
   const SupCard = ({ s }) => {
     const k = s.key, rows = by[k] || [], a2 = usesAddr2(s);
     return html`<div className="card">
@@ -176,7 +180,8 @@ function OrderFiles({ store, products, reloadProducts, suppliers }) {
         ${suppliers.map(s => html`<${Stat} key=${s.key} n=${(by[s.key] || []).length} l=${s.name} tone=${(SUP_CLS[s.key] || "").replace("b-", "")} />`)}
         <${Stat} n=${cnt("skip") + cnt("manual")} l="발주 안 함 · 직접 뺌" /><${Stat} n=${cnt("unassigned")} l="상품 목록에 없음" tone=${cnt("unassigned") ? "red" : ""} />
       </div>
-      ${unassigned.length > 0 && html`<${UnassignedBox} storeId=${store.id} items=${unassigned} onSaved=${reloadProducts} />`}
+      ${unassigned.length > 0 && html`<${UnassignedBox} storeId=${store.id} items=${unassigned} onSaved=${reloadProducts}
+        orderCount=${cnt("unassigned")} onDownload=${downloadUnassigned} />`}
       <div className="card"><h3>검증</h3><${Checks} list=${checks} /></div>
       ${suppliers.map(s => html`<div key=${s.key}>${SupCard({ s })}</div>`)}
       ${(manual.length > 0 || skipped.length > 0) && html`<div className="card"><h3>발주 파일에 넣지 않은 주문</h3>

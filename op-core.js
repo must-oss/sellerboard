@@ -410,7 +410,19 @@
     ];
   }
 
-  const api = { SUPPLIERS, readGrid, readDeliveryList, assignOrders, splitAddress, buildSupplierRows, makeSupplierFile, verifyOrders,
+  // 도매처가 안 정해진(미배정) 주문 → 쿠팡 주문목록과 같은 열 그대로 엑셀로. 맨 앞에 '미배정 사유' 한 칸만 붙인다.
+  function makeUnassignedFile(assigned, date = new Date()) {
+    const list = assigned.filter(a => a.status === "unassigned");
+    if (!list.length) throw new Error("미배정 주문이 없습니다.");
+    const head = Object.keys(list[0].order);
+    const data = [["미배정 사유", ...head], ...list.map(a => [a.reason || "상품 목록에 없음", ...head.map(h => str(a.order[h]))])];
+    const ws = X.utils.aoa_to_sheet(data);   // 모두 글자로 넣어 주문번호·전화번호가 숫자로 바뀌지 않게
+    ws["!cols"] = data[0].map((h, i) => ({ wch: Math.min(40, Math.max(8, ...data.slice(0, 50).map(r => String(r[i] || "").length + 2))) }));
+    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "미배정 주문");
+    return { filename: `미배정_주문_${ymd(date).replace(/-/g, "")}.xlsx`, bytes: new Uint8Array(X.write(wb, { type: "array", bookType: "xlsx" })), count: list.length };
+  }
+
+  const api = { SUPPLIERS, readGrid, readDeliveryList, assignOrders, splitAddress, buildSupplierRows, makeSupplierFile, verifyOrders, makeUnassignedFile,
     readWaybills, matchWaybills, ORDER_FIELDS, WAYBILL_FIELDS, analyzeTemplate, analyzeWaybillSample, makeTemplateFile, cleanTemplate, u8ToB64, b64ToU8, makeUploadFile, verifyUpload, orderQty, normSpace, normCourier, digits, ymd, FORM_HEAD };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.OPCore = api;
 })(typeof window !== "undefined" ? window : globalThis);
