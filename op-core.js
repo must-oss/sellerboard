@@ -334,6 +334,8 @@
     { kind: "유픽 주문목록(csv)", need: ["수령인", "연락처", "운송장번호"], map: r => ({ no: "", n: r["수령인"], t: r["연락처"], q: (str(r["수량"]).match(/\d+/) || [""])[0], c: r["택배사"], w: r["운송장번호"], p: r["상품명"] }) },
     { kind: "유픽 발주서(xlsx)", need: ["수령인", "송장번호"], map: r => ({ no: r["주문번호(판매자마켓)"], n: r["수령인"], t: r["수령인 핸드폰"] || r["수령인 전화번호"], t2: r["수령인 전화번호"], q: r["수량"], c: r["택배회사"], w: r["송장번호"], p: r["주문상품명"] }) },
     { kind: "77바이오 송장", need: ["수취인", "수취인 핸드폰번호", "송장번호"], map: r => ({ no: "", n: r["수취인"], t: r["수취인 핸드폰번호"], q: "", c: r["택배사"], w: r["송장번호"], p: r["상품정보(상품명)"] || r["상품코드"] }) },
+    // 77바이오 사이트 주문목록 다운로드: 전화는 뒤 4자리만 있음 → 이름 + 뒤 4자리로 맞춘다
+    { kind: "77바이오 주문목록", need: ["수취인", "연락처뒤4자리", "송장번호"], map: r => ({ no: "", n: r["수취인"], t: "", t4: r["연락처뒤4자리"], q: r["수량"], c: r["택배사"], w: r["송장번호"], p: r["상품명"] }) },
     { kind: "엠에스 발주리스트", need: ["주문자명", "연락처-1", "송장번호"], map: r => ({ no: "", n: r["주문자명"], t: r["연락처-1"], t2: r["연락처-2"], q: r["수량"], c: r["택배사"], w: r["송장번호"], p: r["상품명"] }) },
     { kind: "이지어드민", need: ["수령자전화", "송장번호"], map: (r, h) => { const nc = h.includes("수령자이름") ? "수령자이름" : h.includes("이남") ? "이남" : h[h.indexOf("수령자전화") - 1];
         return { no: "", n: r[nc], t: r["수령자전화"], t2: r["수령자휴대폰"], q: r["상품수량"], c: r["택배사"], w: r["송장번호"], p: r["상품명"] }; } },
@@ -351,7 +353,7 @@
     const g = readGrid(buf, name);
     for (const s of g.sheets) for (const f of [...customWaybillFormats(suppliers), ...WAYBILL_FORMATS]) {
       const o = toObjects(s.rows, f.need); if (!o) continue;
-      const rows = o.rows.map(r => f.map(r, o.header)).map(r => ({ ...r, src: name, kind: f.kind, nn: normName(r.n), tt: digits(r.t), tt2: digits(r.t2), c: normCourier(r.c),
+      const rows = o.rows.map(r => f.map(r, o.header)).map(r => ({ ...r, src: name, kind: f.kind, nn: normName(r.n), tt: digits(r.t), tt2: digits(r.t2), t4: (d4 => d4 ? d4.slice(-4).padStart(4, "0") : "")(digits(r.t4)), c: normCourier(r.c),
         w: digits(str(r.w).split(".")[0]), no: digits(r.no) })).filter(r => r.w && !/미발급/.test(r.w));
       return { kind: f.kind, rows, total: o.rows.length };
     }
@@ -370,9 +372,9 @@
       const name = normName(o["수취인이름"]), tel = digits(o["수취인전화번호"]), buyer = normName(o["구매자"]);
       const free = waybills.map((w, k) => k).filter(k => !used.has(k));
       let how = "주문번호", m = free.filter(k => waybills[k].no && waybills[k].no === digits(id));
-      if (!m.length) { how = "이름+전화"; m = free.filter(k => waybills[k].nn && (waybills[k].nn === name || waybills[k].nn === buyer) && tel && (tel === waybills[k].tt || tel === waybills[k].tt2)); }
+      if (!m.length) { how = "이름+전화"; m = free.filter(k => waybills[k].nn && (waybills[k].nn === name || waybills[k].nn === buyer) && tel && (tel === waybills[k].tt || tel === waybills[k].tt2 || (!waybills[k].tt && waybills[k].t4.length === 4 && tel.endsWith(waybills[k].t4)))); }
       if (!m.length) { how = "전화만"; m = free.filter(k => tel && (tel === waybills[k].tt || tel === waybills[k].tt2)); }
-      if (!m.length) { how = "이름만"; m = free.filter(k => !waybills[k].tt && waybills[k].nn && (waybills[k].nn === name || waybills[k].nn === buyer) && (nameCount[waybills[k].nn] || 0) <= 1); }
+      if (!m.length) { how = "이름만"; m = free.filter(k => !waybills[k].tt && !waybills[k].t4 && waybills[k].nn && (waybills[k].nn === name || waybills[k].nn === buyer) && (nameCount[waybills[k].nn] || 0) <= 1); }
       // 이미 올린 주문: 그 송장은 '쓴 것'으로만 잡고(→ '쿠팡에 없는 송장'에 안 섞이게) 파일에는 넣지 않는다
       if (isDone) { if (m.length === 1) used.add(m[0]); result.push({ i, o, status: "done" }); return; }
       if (m.length !== 1) { result.push({ i, o, status: "none", candidates: m.length }); return; }
