@@ -191,6 +191,8 @@ function trackUrl(courier, inv) {
   if (c.includes("CJ") || c.includes("대한통운")) return "https://trace.cjlogistics.com/next/tracking.html?wblNo=" + inv;
   if (c.includes("로젠") || c.includes("LOGEN")) return "https://www.ilogen.com/web/personal/trace/" + inv;
   if (c.includes("롯데") || c.includes("LOTTE")) return "https://www.lotteglogis.com/home/reservation/tracking/linkView?InvNo=" + inv;
+  if (c.includes("한진") || c.includes("HANJIN")) return "https://www.hanjin.com/kor/CMS/DeliveryMgr/WaybillResult.do?mCode=MN038&schLang=KR&wblnumText2=" + inv;
+  if (c.includes("우체국") || c.includes("EPOST")) return "https://service.epost.go.kr/trace.RetrieveDomRigiTraceList.comm?sid1=" + inv;
   return null;
 }
 function fmt(ts, withTime = true) {
@@ -393,8 +395,15 @@ function InquiryAction({ q, r, last, reload }) {
   </div>`;
 }
 
+// 문의 주문의 원송장: 반품 화면에서 직접 입력한 송장이 있으면 그것, 아니면 발송 기록 (나눠 보낸 주문은 여러 개)
+function originals(r, ships) {
+  if (r && r.original_invoice && r.original_source === "manual") return [{ courier: r.original_courier, inv: r.original_invoice }];
+  const m = new Map(); (ships || []).forEach(s => m.set(s.invoice_no, { courier: s.courier, inv: s.invoice_no }));
+  if (!m.size && r && r.original_invoice) m.set(r.original_invoice, { courier: r.original_courier, inv: r.original_invoice });
+  return [...m.values()];
+}
 function Inquiries({ data, filter, setFilter, reload }) {
-  const { inquiries, returns, actions = [], names = {} } = data;
+  const { inquiries, returns, actions = [], names = {}, ships = {} } = data;
   // 보낸 뒤에 쿠팡이 새 메시지(재댓글)를 달았으면 그 전송 기록은 지난 일 → 버튼을 다시 보여준다
   const lastAct = useMemo(() => {
     const m = {}; actions.forEach(a => { if (a.kind !== "product_reply" && !m[a.inquiry_id]) m[a.inquiry_id] = a; });
@@ -411,7 +420,7 @@ function Inquiries({ data, filter, setFilter, reload }) {
       <span className="sp"></span><label className="row muted"><input type="checkbox" checked=${onlyPending} onChange=${e => setOnlyPending(e.target.checked)} />처리할 것만</label></div>
     <div className="muted" style=${{ marginBottom: 8 }}>여기서 누른 확인완료·답변은 쿠팡(Wing)에 바로 전송됩니다 (보통 몇 초 안). 이 PC가 켜져 있어야 보내집니다.</div>
     <div className="scroll"><table className="tbl"><thead><tr>
-      <th>쿠팡 메시지</th><th>처리</th><th>유형</th><th>고객 · 주문번호 · 상품</th><th>회수 상태</th><th></th></tr></thead><tbody>
+      <th>쿠팡 메시지</th><th>처리</th><th>유형</th><th>고객 · 주문번호 · 상품</th><th>원송장</th><th>회수 상태</th><th></th></tr></thead><tbody>
       ${rows.map(q => { const r = retByOrder[q.order_id]; const k = q.inquiry_id; return html`
         <tr key=${k} className=${q.done ? "dim" : ""}>
           <td className="muted">${fmt(q.cs_message_at)}</td>
@@ -420,12 +429,14 @@ function Inquiries({ data, filter, setFilter, reload }) {
             ${open === k && html`<div className="msg">${q.cs_message}</div>`}
             ${q.action === "LINK" && html`<div className="hint"><b>추천 답:</b> ${linkAdvice(r)}</div>`}</td>
           <td>${(r && r.customer_name) || names[q.order_id] ? html`<div><b>${(r && r.customer_name) || names[q.order_id]}</b></div>` : ""}<div className="mono">${q.order_id}</div><div className="muted">${(q.product_name || "").slice(0, 40)}</div></td>
+          <td>${originals(r, ships[q.order_id]).map(s => html`<div key=${s.inv}><${Inv} courier=${s.courier} inv=${s.inv} /><div className="muted">${s.courier || ""}</div></div>`)}
+            ${!originals(r, ships[q.order_id]).length && html`<span className="muted">-</span>`}</td>
           <td>${r ? html`<${Badge} map=${PICKUP} k=${r.pickup_state} />` : html`<span className="muted">-</span>`}</td>
           <td>${q.partner_status === "answered" && !lastAct[k]
               ? html`<span className="muted">쿠팡에서 답변완료</span>`
               : html`<${InquiryAction} key=${k + ":" + (r ? r.pickup_state : "")} q=${q} r=${r} last=${lastAct[k]} reload=${reload} />`}</td>
         </tr>`; })}
-      ${!rows.length && html`<tr><td colspan="6" className="muted">해당하는 문의가 없습니다.</td></tr>`}
+      ${!rows.length && html`<tr><td colspan="7" className="muted">해당하는 문의가 없습니다.</td></tr>`}
     </tbody></table></div></div>`;
 }
 
@@ -613,12 +624,12 @@ function App() {
       sb.from("cs_actions").select("*").eq("store_id", cur.store_id).gte("requested_at", since).order("requested_at", { ascending: false }).limit(1000),
       sb.from("cs_product_inquiries").select("*").eq("store_id", cur.store_id).gte("inquiry_at", since).order("inquiry_at", { ascending: false }).limit(500),
     ]);
-    const ids = [...new Set((i.data || []).map(x => x.order_id))].slice(0, 300), names = {};
-    if (ids.length) {
-      const { data: sh } = await sb.from("cs_shipments").select("order_id,customer_name").eq("store_id", cur.store_id).in("order_id", ids);
-      (sh || []).forEach(x => { if (x.customer_name) names[x.order_id] = x.customer_name; });
+    const ids = [...new Set((i.data || []).map(x => x.order_id))].filter(Boolean), names = {}, ships = {};
+    for (let k = 0; k < ids.length; k += 200) {
+      const { data: sh } = await sb.from("cs_shipments").select("order_id,customer_name,courier,invoice_no").eq("store_id", cur.store_id).in("order_id", ids.slice(k, k + 200));
+      (sh || []).forEach(x => { if (x.customer_name) names[x.order_id] = x.customer_name; if (x.invoice_no) (ships[x.order_id] = ships[x.order_id] || []).push(x); });
     }
-    setData({ inquiries: i.data || [], returns: r.data || [], runs: n.data || [], actions: a.data || [], names, products: pq.data || [] }); setLoading(false);
+    setData({ inquiries: i.data || [], returns: r.data || [], runs: n.data || [], actions: a.data || [], names, ships, products: pq.data || [] }); setLoading(false);
   }, [cur && cur.store_id]);
   useEffect(() => { loadData(); }, [loadData]);
   const loadProducts = useCallback(async () => {
