@@ -395,6 +395,17 @@ function InquiryAction({ q, r, last, reload }) {
   </div>`;
 }
 
+// Wing 고객센터 문의 목록 열기. Wing 은 문의 하나를 바로 여는 주소가 없어서(2026-12-26 확인) 주문번호를 복사해 준다
+function WingLink({ orderId }) {
+  const [msg, setMsg] = useState("");
+  const copy = () => {
+    const p = navigator.clipboard ? navigator.clipboard.writeText(String(orderId)) : Promise.reject();
+    p.then(() => setMsg("주문번호 복사됨"), () => setMsg("복사 안 됨 — 주문번호를 직접 복사하세요")).then(() => setTimeout(() => setMsg(""), 6000));
+  };
+  return html`<div style=${{ marginTop: 4 }}><a className="btn sm" style=${{ display: "inline-block", textDecoration: "none" }} href="https://wing.coupang.com/tenants/cs/csinquiry" target="_blank" rel="noopener"
+    title="주문번호를 복사하고 Wing 고객센터 문의를 새 탭으로 엽니다" onClick=${copy}>쿠팡에서 보기 ↗</a>
+    ${msg && html`<div className="muted" style=${{ fontSize: 12 }}>${msg}</div>`}</div>`;
+}
 // 문의 주문의 원송장: 반품 화면에서 직접 입력한 송장이 있으면 그것, 아니면 발송 기록 (나눠 보낸 주문은 여러 개)
 function originals(r, ships) {
   if (r && r.original_invoice && r.original_source === "manual") return [{ courier: r.original_courier, inv: r.original_invoice }];
@@ -428,7 +439,7 @@ function Inquiries({ data, filter, setFilter, reload }) {
           <td><a href="#" onClick=${e => { e.preventDefault(); setOpen(open === k ? null : k); }}>${q.type_name}</a>
             ${open === k && html`<div className="msg">${q.cs_message}</div>`}
             ${q.action === "LINK" && html`<div className="hint"><b>추천 답:</b> ${linkAdvice(r)}</div>`}</td>
-          <td>${(r && r.customer_name) || names[q.order_id] ? html`<div><b>${(r && r.customer_name) || names[q.order_id]}</b></div>` : ""}<div className="mono">${q.order_id}</div><div className="muted">${(q.product_name || "").slice(0, 40)}</div></td>
+          <td>${(r && r.customer_name) || names[q.order_id] ? html`<div><b>${(r && r.customer_name) || names[q.order_id]}</b></div>` : ""}<div className="mono">${q.order_id}</div><div className="muted">${(q.product_name || "").slice(0, 40)}</div>${q.order_id && html`<${WingLink} orderId=${q.order_id} />`}</td>
           <td>${originals(r, ships[q.order_id]).map(s => html`<div key=${s.inv}><${Inv} courier=${s.courier} inv=${s.inv} /><div className="muted">${s.courier || ""}</div></div>`)}
             ${!originals(r, ships[q.order_id]).length && html`<span className="muted">-</span>`}</td>
           <td>${r ? html`<${Badge} map=${PICKUP} k=${r.pickup_state} />` : html`<span className="muted">-</span>`}</td>
