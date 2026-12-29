@@ -153,6 +153,7 @@ const ACTION = {
 const PICKUP = {
   NO_ORIGINAL: { label: "원송장 없음",   cls: "b-gray" },
   NONE:        { label: "회수송장 없음", cls: "b-red" },
+  WAITING:     { label: "집화 대기",     cls: "b-amber" },
   PICKED:      { label: "회수 집하",     cls: "b-blue" },
   IN_TRANSIT:  { label: "회수 이동 중",  cls: "b-blue" },
   DELIVERED:   { label: "도매처 입고",   cls: "b-green" },
@@ -167,6 +168,7 @@ function linkAdvice(ret) {
   switch (ret.pickup_state) {
     case "DELIVERED": return `입고완료 — 반품송장 ${ret.return_invoice} 배송완료 ${fmt(ret.pickup_delivered_at)}`;
     case "IN_TRANSIT": case "PICKED": return `회수 중 — 반품송장 ${ret.return_invoice} (${ret.pickup_last_event || ""})`;
+    case "WAITING": return `회수 중 — 반품송장 ${ret.return_invoice} 은 나왔고 기사가 아직 가져가지 않았습니다.`;
     case "NONE": return "미회수 — 도매처 회수 접수가 빠졌을 수 있습니다. 접수 후 답하세요.";
     case "UNCOLLECTED": return `미회수 — 회수송장 ${ret.return_invoice} 은 나왔지만 기사가 물건을 가져가지 않았습니다(미집화).`;
     case "NO_ORIGINAL": return "원송장이 없어 판단 불가 — 반품·회수 탭에서 원송장을 입력하세요.";
@@ -179,7 +181,7 @@ function draftReply(q, ret) {
   if (!ret) return "";
   switch (ret.pickup_state) {
     case "DELIVERED": return `회수 완료, ${fmt(ret.pickup_delivered_at || ret.pickup_last_at, false)} 입고 확인했습니다. (반품송장 ${ret.return_invoice})`;
-    case "IN_TRANSIT": case "PICKED": return `회수 중입니다. (반품송장 ${ret.return_invoice}, ${ret.pickup_last_event || "이동 중"})`;
+    case "IN_TRANSIT": case "PICKED": case "WAITING": return `회수 중입니다. (반품송장 ${ret.return_invoice}, ${ret.pickup_last_event || (ret.pickup_state === "WAITING" ? "집화 대기" : "이동 중")})`;
     case "NONE": return "회수 접수 진행 중입니다.";
     default: return "";
   }
@@ -209,6 +211,31 @@ function bizDaysSince(ts) {
   while (d < now) { d.setDate(d.getDate() + 1); if (d <= now && d.getDay() % 6 !== 0) n++; }
   return Math.max(0, n - 1);
 }
+// 평일에 걸리는 공휴일(대체 휴일 포함). 2029년 것은 2028년 말에 추가해야 한다
+const HOLIDAYS = new Set(("2026-12-25 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-03 2027-05-05 2027-05-13 2027-07-19 2027-08-16 " +
+  "2027-09-14 2027-09-15 2027-09-16 2027-10-04 2027-10-11 2027-12-27 2028-01-26 2028-01-27 2028-01-28 2028-03-01 2028-04-12 2028-05-01 2028-05-02 " +
+  "2028-05-05 2028-06-06 2028-07-17 2028-08-15 2028-10-02 2028-10-03 2028-10-04 2028-10-05 2028-10-09 2028-12-25").split(" "));
+// ts 다음 날부터 오늘까지의 영업일 수 (주말·공휴일 제외). 수요일에 나온 송장은 토·일을 빼고 다음 월요일에 3
+function workDaysAfter(ts, now = new Date()) {
+  const d = new Date(ts), p = n => String(n).padStart(2, "0"); let n = 0;
+  d.setHours(0, 0, 0, 0);
+  for (d.setDate(d.getDate() + 1); d <= now; d.setDate(d.getDate() + 1))
+    if (d.getDay() % 6 !== 0 && !HOLIDAYS.has(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`)) n++;
+  return n;
+}
+// 반품송장은 나왔는데 기사가 물건을 가져가지 않은 채 지난 영업일 수. 해당 없으면 0
+const LATE_DAYS = 3;
+const invoiceSince = r => r.return_invoice_at || r.pickup_last_at;
+const waitingDays = r => (r.return_invoice && !r.refund_done && !r.reapplied && (r.pickup_state === "UNCOLLECTED" || r.pickup_state === "WAITING") && invoiceSince(r))
+  ? workDaysAfter(invoiceSince(r)) : 0;
+const latePickup = r => waitingDays(r) >= LATE_DAYS;
+// 고객이 취소했다가 다시 접수해 같은 반품송장이 두 줄이면 예전 줄에 표시해 한 번만 센다
+function markReapplied(returns) {
+  const newest = {};
+  returns.forEach(r => { const k = r.return_invoice; if (k && (!newest[k] || r.return_created_at > newest[k].return_created_at)) newest[k] = r; });
+  return returns.map(r => r.return_invoice && newest[r.return_invoice] !== r ? { ...r, reapplied: true } : r);
+}
+const LateBadge = ({ r }) => latePickup(r) ? html`<div style=${{ marginTop: 4 }}><span className="badge b-red" title="주말·공휴일을 뺀 날짜입니다">${waitingDays(r)}영업일째 미집화</span></div>` : null;
 const isPending = q => !q.done && q.partner_status !== "answered" && !(q.action === "ACK" && q.seller_replied_last);
 const missingPickup = r => (r.pickup_state === "NONE" || r.pickup_state === "UNCOLLECTED") && bizDaysSince(r.return_created_at) >= 1;
 const needRefundCheck = r => (r.pickup_state === "DELIVERED" || r.pickup_state === "STOPPED") && !r.refund_done;
@@ -333,7 +360,7 @@ function Today({ data, go }) {
   const link = pend.filter(q => q.action === "LINK"), human = pend.filter(q => q.action === "HUMAN");
   const confirm = pend.filter(q => q.action === "ACT" || q.action === "ACK");
   const missing = returns.filter(missingPickup), noOrig = returns.filter(r => r.pickup_state === "NO_ORIGINAL");
-  const refund = returns.filter(needRefundCheck);
+  const late = returns.filter(latePickup), refund = returns.filter(needRefundCheck);
   const prodPend = (data.products || []).filter(p => !p.answered);
   const last = runs[0];
   const stale = !last || (Date.now() - new Date(last.ran_at)) > 6 * 3600e3;
@@ -345,6 +372,7 @@ function Today({ data, go }) {
       ${K(link.length, "링크로 답변 (제재 위험)", "red", () => go("inq", "LINK"))}
       ${K(human.length, "사람 판단 필요", "amber", () => go("inq", "HUMAN"))}
       ${K(missing.length, "회수 누락 의심 (1영업일↑)", "red", () => go("ret", "MISSING"))}
+      ${K(late.length, "반품송장 나온 뒤 3영업일↑ 미집화", "red", () => go("ret", "LATE"))}
       ${K(refund.length, "환불 체크 대기 (입고됨)", "green", () => go("ret", "REFUND"))}
       ${K(confirm.length, "확인 버튼 대기", "", () => go("inq", "CONFIRM"))}
       ${K(noOrig.length, "원송장 입력 필요", "", () => go("ret", "NO_ORIGINAL"))}
@@ -442,7 +470,7 @@ function Inquiries({ data, filter, setFilter, reload }) {
           <td>${(r && r.customer_name) || names[q.order_id] ? html`<div><b>${(r && r.customer_name) || names[q.order_id]}</b></div>` : ""}<div className="mono">${q.order_id}</div><div className="muted">${(q.product_name || "").slice(0, 40)}</div>${q.order_id && html`<${WingLink} orderId=${q.order_id} />`}</td>
           <td>${originals(r, ships[q.order_id]).map(s => html`<div key=${s.inv}><${Inv} courier=${s.courier} inv=${s.inv} /><div className="muted">${s.courier || ""}</div></div>`)}
             ${!originals(r, ships[q.order_id]).length && html`<span className="muted">-</span>`}</td>
-          <td>${r ? html`<${Badge} map=${PICKUP} k=${r.pickup_state} />` : html`<span className="muted">-</span>`}</td>
+          <td>${r ? html`<${Badge} map=${PICKUP} k=${r.pickup_state} /><${LateBadge} r=${r} />` : html`<span className="muted">-</span>`}</td>
           <td>${q.partner_status === "answered" && !lastAct[k]
               ? html`<span className="muted">쿠팡에서 답변완료</span>`
               : html`<${InquiryAction} key=${k + ":" + (r ? r.pickup_state : "")} q=${q} r=${r} last=${lastAct[k]} reload=${reload} />`}</td>
@@ -539,7 +567,8 @@ function Returns({ data, filter, setFilter, reload }) {
   const rows = returns.filter(r => ({
     ACTIVE: !r.refund_done,
     MISSING: missingPickup(r),
-    MOVING: ["PICKED", "IN_TRANSIT"].includes(r.pickup_state),
+    LATE: latePickup(r),
+    MOVING: ["WAITING", "PICKED", "IN_TRANSIT"].includes(r.pickup_state),
     REFUND: needRefundCheck(r),
     NO_ORIGINAL: r.pickup_state === "NO_ORIGINAL",
     ALL: true,
@@ -556,7 +585,7 @@ function Returns({ data, filter, setFilter, reload }) {
   }
   const F = (k, l) => html`<button className=${"chip " + (filter === k ? "on" : "")} onClick=${() => setFilter(k)}>${l}</button>`;
   return html`<div className="card">
-    <div className="filters">${F("ACTIVE", "진행 중")}${F("MISSING", "회수 누락 의심")}${F("MOVING", "회수 이동 중")}${F("REFUND", "환불 체크 대기")}${F("NO_ORIGINAL", "원송장 없음")}${F("ALL", "전체")}</div>
+    <div className="filters">${F("ACTIVE", "진행 중")}${F("MISSING", "회수 누락 의심")}${F("LATE", `3영업일↑ 미집화 ${returns.filter(latePickup).length || ""}`)}${F("MOVING", "회수 이동 중")}${F("REFUND", "환불 체크 대기")}${F("NO_ORIGINAL", "원송장 없음")}${F("ALL", "전체")}</div>
     <div className="muted" style=${{ marginBottom: 8 }}>회수 상태는 수집 프로그램이 택배사 공식 조회로 자동 판정합니다. 사람이 할 일은 <b>환불 체크</b>뿐입니다.</div>
     <div className="scroll"><table className="tbl"><thead><tr>
       <th>반품 접수</th><th>고객 · 주문번호 · 상품</th><th>쿠팡</th><th>원송장</th><th>반품송장</th><th>회수 상태</th><th>환불</th><th>메모</th></tr></thead><tbody>
@@ -567,7 +596,7 @@ function Returns({ data, filter, setFilter, reload }) {
         <td>${r.original_invoice ? html`<${Inv} courier=${r.original_courier} inv=${r.original_invoice} /><div className="muted">${r.original_courier || ""}${r.original_source === "manual" ? " · 직접입력" : ""}</div>` : html`<${OriginalInput} r=${r} reload=${reload} />`}</td>
         <td><${Inv} courier=${r.return_courier || r.original_courier} inv=${r.return_invoice} />
           ${r.original_invoice && r.pickup_state !== "DELIVERED" && html`<div><${ReturnInput} r=${r} reload=${reload} /></div>`}</td>
-        <td><${Badge} map=${PICKUP} k=${r.pickup_state || "NO_ORIGINAL"} />
+        <td><${Badge} map=${PICKUP} k=${r.pickup_state || "NO_ORIGINAL"} /><${LateBadge} r=${r} />
           <div className="muted">${r.pickup_last_event || ""} ${fmt(r.pickup_last_at)}</div></td>
         <td><label className="row"><input type="checkbox" checked=${r.refund_done} onChange=${() => toggleRefund(r)} />${r.refund_done ? fmt(r.refund_done_at, false) : ""}</label></td>
         <td><input className="in" style=${{ width: 140 }} defaultValue=${r.memo || ""} onBlur=${e => saveMemo(r, e.target.value)} /></td>
@@ -645,7 +674,7 @@ function App() {
       const { data: sh } = await sb.from("cs_shipments").select("order_id,customer_name,courier,invoice_no").eq("store_id", cur.store_id).in("order_id", ids.slice(k, k + 200));
       (sh || []).forEach(x => { if (x.customer_name) names[x.order_id] = x.customer_name; if (x.invoice_no) (ships[x.order_id] = ships[x.order_id] || []).push(x); });
     }
-    setData({ inquiries: i.data || [], returns: r.data || [], runs: n.data || [], actions: a.data || [], names, ships, products: pq.data || [] }); setLoading(false);
+    setData({ inquiries: i.data || [], returns: markReapplied(r.data || []), runs: n.data || [], actions: a.data || [], names, ships, products: pq.data || [] }); setLoading(false);
   }, [cur && cur.store_id]);
   useEffect(() => { loadData(); }, [loadData]);
   const loadProducts = useCallback(async () => {
@@ -694,7 +723,7 @@ function App() {
   const go = (t, f) => { setTab(t); if (t === "inq") setInqFilter(f); else if (t === "ret") setRetFilter(f); };
   const pendInq = (data.inquiries || []).filter(isPending).length;
   const pendProd = (data.products || []).filter(p => !p.answered).length;
-  const missRet = (data.returns || []).filter(missingPickup).length;
+  const missRet = (data.returns || []).filter(r => missingPickup(r) || latePickup(r)).length;
   const N = (k, ic, l, cnt) => html`<button key=${k} className=${"nav" + (tab === k ? " on" : "")} onClick=${() => setTab(k)}>
     <span className="ic">${ic}</span>${l}${cnt ? html`<span className="cnt">${cnt}</span>` : ""}</button>`;
   const TITLE = { today: "오늘 할 일", inq: "고객센터 문의", prod: "상품 문의", ret: "반품 · 회수", orders: "", waybill: "", products: "", suppliers: "", set: "설정" };
