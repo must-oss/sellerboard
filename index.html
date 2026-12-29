@@ -423,17 +423,22 @@ function InquiryAction({ q, r, last, reload }) {
   </div>`;
 }
 
-// Wing 고객센터 문의 목록 열기. Wing 은 문의 하나를 바로 여는 주소가 없어서(2026-12-26 확인) 주문번호를 복사해 준다
-function WingLink({ orderId }) {
+// Wing 고객센터 문의 목록 열기. Wing 은 문의 하나를 바로 여는 주소가 없어서(2026-12-26 확인) 찾을 때 쓸 글자를 복사해 준다
+function WingOpen({ path, copyText, what, title, tip }) {
   const [msg, setMsg] = useState("");
   const copy = () => {
-    const p = navigator.clipboard ? navigator.clipboard.writeText(String(orderId)) : Promise.reject();
-    p.then(() => setMsg("주문번호 복사됨"), () => setMsg("복사 안 됨 — 주문번호를 직접 복사하세요")).then(() => setTimeout(() => setMsg(""), 6000));
+    const p = navigator.clipboard ? navigator.clipboard.writeText(String(copyText)) : Promise.reject();
+    p.then(() => setMsg(`${what} 복사됨${tip || ""}`), () => setMsg(`복사 안 됨 — ${what} 직접 복사하세요`)).then(() => setTimeout(() => setMsg(""), 6000));
   };
-  return html`<div style=${{ marginTop: 4 }}><a className="btn sm" style=${{ display: "inline-block", textDecoration: "none" }} href="https://wing.coupang.com/tenants/cs/csinquiry" target="_blank" rel="noopener"
-    title="주문번호를 복사하고 Wing 고객센터 문의를 새 탭으로 엽니다" onClick=${copy}>쿠팡에서 보기 ↗</a>
+  return html`<div style=${{ marginTop: 4 }}><a className="btn sm" style=${{ display: "inline-block", textDecoration: "none" }} href=${"https://wing.coupang.com/tenants/cs/" + path} target="_blank" rel="noopener"
+    title=${title} onClick=${copy}>쿠팡에서 보기 ↗</a>
     ${msg && html`<div className="muted" style=${{ fontSize: 12 }}>${msg}</div>`}</div>`;
 }
+const WingLink = ({ orderId }) => html`<${WingOpen} path="csinquiry" copyText=${orderId} what="주문번호" title="주문번호를 복사하고 Wing 고객센터 문의를 새 탭으로 엽니다" />`;
+// 상품문의는 주문번호가 없는 것도 있어 질문 앞부분을 복사한다 (전화번호를 가린 * 앞까지, 첫 줄만)
+const questionHead = q => (q || "").trim().split("\n")[0].split("*")[0].replace(/\s+/g, " ").slice(0, 20).trim();
+const WingProductLink = ({ p }) => html`<${WingOpen} path="product/inquiries" copyText=${questionHead(p.question) || p.product_name || ""} what="질문 앞부분" tip=" — 쿠팡 화면에서 Ctrl+F 후 붙여넣기"
+  title="질문 앞부분을 복사하고 Wing 고객 문의를 새 탭으로 엽니다" />`;
 // 문의 주문의 원송장: 반품 화면에서 직접 입력한 송장이 있으면 그것, 아니면 발송 기록 (나눠 보낸 주문은 여러 개)
 function originals(r, ships) {
   if (r && r.original_invoice && r.original_source === "manual") return [{ courier: r.original_courier, inv: r.original_invoice }];
@@ -520,7 +525,7 @@ function ProductInquiries({ data, reload }) {
         <td className="muted">${fmt(p.inquiry_at)}</td>
         <td style=${{ minWidth: 160 }}><div>${(p.product_name || "상품 " + (p.seller_product_id || "")).slice(0, 40)}</div>
           ${(p.order_ids || []).length > 0 && html`<div className="muted mono">주문 ${p.order_ids.join(", ")}</div>`}</td>
-        <td style=${{ minWidth: 240 }}><div className="msg" style=${{ marginTop: 0 }}>${p.question}</div></td>
+        <td style=${{ minWidth: 240 }}><div className="msg" style=${{ marginTop: 0 }}>${p.question}</div><${WingProductLink} p=${p} /></td>
         <td style=${{ minWidth: 300 }}>
           ${(p.answers || []).map((c, i) => html`<div key=${i} className="hint" style=${{ marginTop: 0, marginBottom: 6 }}>${c.content}<div className="muted" style=${{ fontSize: 12 }}>${fmt(c.at)}</div></div>`)}
           <${ProductAnswer} p=${p} last=${lastAct[p.inquiry_id]} reload=${reload} /></td>
