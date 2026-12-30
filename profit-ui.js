@@ -31,9 +31,14 @@ const PL = {
     const days = PL.days(e.day_from, e.day_to), v = e.amount / days.length, ad = e.kind === "ad" ? v : 0, ret = v - ad;
     return days.map(day => ({ day, qty: 0, orders: 0, gross: 0, coupon: 0, net: 0, fee: 0, goods: 0, ship: 0, vat: 0, ad, adOut: known ? 0 : ad, ret, rloss: ret, retOut: known ? 0 : ret, profit: known ? -v : 0, known, netKnown: 0, channel: "exp" }));
   },
+  // 리뷰 작업 q건의 지출. 돌려준 돈도 매출로 신고되므로 부가세를 낸다(수수료·배송비·보낸 상품의 부가세는 공제, 리뷰 수수료는 공제 안 함).
+  reviewCost(q, price, commission, feeRate, ship, goods) {
+    const rfee = price * q * feeRate / 100 * 1.1, rship2 = ship * q, rcom = commission * q, rgoods = goods * q, rvat = Math.max(0, (price * q - rfee - rship2 - rgoods) / 11);
+    return { rfee, rship2, rcom, rgoods, rvat, rev: rfee + rship2 + rcom + rgoods + rvat };
+  },
   sum(list) {
-    const t = { rev: 0, rq: 0, revNet: 0, revOut: 0, rfee: 0, rship2: 0, rcom: 0, rgoods: 0, ad: 0, adOut: 0, ret: 0, rship: 0, rloss: 0, rn: 0, rv: 0, retOut: 0, qty: 0, orders: 0, gross: 0, coupon: 0, net: 0, fee: 0, goods: 0, ship: 0, vat: 0, profit: 0, netKnown: 0, unknown: 0 };
-    list.forEach(x => { ["qty", "orders", "gross", "coupon", "net", "fee", "goods", "ship", "vat", "profit", "netKnown", "ret", "rship", "rloss", "rn", "rv", "retOut", "ad", "adOut", "rev", "rq", "revNet", "revOut", "rfee", "rship2", "rcom", "rgoods"].forEach(k => t[k] += x[k] || 0); if (!x.known) t.unknown += x.net; });
+    const t = { rev: 0, rq: 0, revNet: 0, revOut: 0, rfee: 0, rship2: 0, rcom: 0, rgoods: 0, rvat: 0, ad: 0, adOut: 0, ret: 0, rship: 0, rloss: 0, rn: 0, rv: 0, retOut: 0, qty: 0, orders: 0, gross: 0, coupon: 0, net: 0, fee: 0, goods: 0, ship: 0, vat: 0, profit: 0, netKnown: 0, unknown: 0 };
+    list.forEach(x => { ["qty", "orders", "gross", "coupon", "net", "fee", "goods", "ship", "vat", "profit", "netKnown", "ret", "rship", "rloss", "rn", "rv", "retOut", "ad", "adOut", "rev", "rq", "revNet", "revOut", "rfee", "rship2", "rcom", "rgoods", "rvat"].forEach(k => t[k] += x[k] || 0); if (!x.known) t.unknown += x.net; });
     t.margin = t.netKnown > 0 ? t.profit / t.netKnown : null; return t;
   },
   // 기간의 앞 절반과 뒤 절반의 하루 평균을 비교. 판매가 적어 우연일 수 있으면 단정하지 않는다.
@@ -89,12 +94,12 @@ function usePl(store, products, from, to, withBack) {
       const o = name ? { vendor_item_id: "x" + name, product_name: name, item_name: "상품 전체에 쓴 비용", prod: p, key: p ? PL.itemKey(p) : null, n: 1 } : { vendor_item_id: "x", product_name: "공통 비용 (전체 상품)", item_name: "", key: null, n: 1, common: true };
       return PL.spread(e, !name || !!(o.key && costOf(o.key, e.day_to))).map(x => ({ ...x, vid: o.vendor_item_id, o }));
     };
-    // 리뷰 작업: 산 금액은 그대로 돌려주므로 그 주문을 판매에서 빼고, 쿠팡 수수료·배송비·리뷰 수수료(실제 상품을 보냈으면 도매가도)만 지출로 잡는다
+    // 리뷰 작업: 산 금액은 그대로 돌려주므로 그 주문을 판매에서 빼고, 쿠팡 수수료·배송비·리뷰 수수료·부가세(실제 상품을 보냈으면 도매가도)만 지출로 잡는다
     const review = e => PL.days(e.day_from, e.day_to).flatMap((day, i, all) => {
       const q = Math.floor((i + 1) * e.qty / all.length) - Math.floor(i * e.qty / all.length); if (!q) return [];
       const a = calc({ vendor_item_id: e.vendor_item_id, day, channel: "mp", qty: -q, orders: -q, gross: -e.price * q, coupon: 0 }), c = a.o.key && costOf(a.o.key, day);
-      const rfee = -a.fee, rship2 = c ? c.ship_fee * q : 0, rcom = e.commission * q, rgoods = c && e.goods_sent ? c.unit_cost * a.o.n * q : 0, rev = rfee + rship2 + rcom + rgoods;
-      return [a, { qty: 0, orders: 0, gross: 0, coupon: 0, net: 0, fee: 0, goods: 0, ship: 0, vat: 0, rev, rq: q, revNet: e.price * q, rfee, rship2, rcom, rgoods, revOut: a.known ? 0 : rev, profit: a.known ? -rev : 0, known: a.known, netKnown: 0, channel: "rev", day, vid: a.vid, o: a.o }];
+      const k = PL.reviewCost(q, e.price, e.commission, Number(base.setting.fee_rate), c ? c.ship_fee : 0, c && e.goods_sent ? c.unit_cost * a.o.n : 0), rev = k.rev;
+      return [a, { qty: 0, orders: 0, gross: 0, coupon: 0, net: 0, fee: 0, goods: 0, ship: 0, vat: 0, ...k, rq: q, revNet: e.price * q, revOut: a.known ? 0 : rev, profit: a.known ? -rev : 0, known: a.known, netKnown: 0, channel: "rev", day, vid: a.vid, o: a.o }];
     });
     return { ...base, opt, costs, costOf, calc, back, spend, review };
   }, [base, products]);
@@ -282,14 +287,14 @@ function ReviewPage({ store, products }) {
         <div className="field"><label>메모</label><input className="in" style=${{ width: 150 }} placeholder="선택" value=${f.memo} onChange=${e => set("memo", e.target.value)} /></div>
         <label className="field row" style=${{ cursor: "pointer", flexDirection: "row", alignItems: "center", paddingBottom: 8 }}><input type="checkbox" checked=${f.goods_sent} onChange=${e => set("goods_sent", e.target.checked)} /> 실제 상품도 보냄 (도매가 포함)</label>
         <div className="field"><div className="row"><button className="btn pri" disabled=${busy} onClick=${save}>${id ? "수정 저장" : "추가"}</button>${id && html`<button className="btn ghost" onClick=${() => { setId(null); setF(blank); }}>취소</button>`}</div></div></div>
-      ${pv && html`<div>지출 <b>${plWon(pv.rev)}</b> <span className="muted">= 쿠팡 수수료 ${plWon(pv.rfee)} + 배송비 ${plWon(pv.rship2)} + 리뷰 수수료 ${plWon(pv.rcom)}${pv.rgoods ? ` + 도매가 ${plWon(pv.rgoods)}` : ""}${pv.revOut > 0 ? " · 이 상품은 도매가·배송비가 없어 배송비가 빠졌습니다. 상품 목록에서 먼저 넣어 주세요." : ""}</span></div>`}
-      <p className="muted">산 금액은 그대로 돌려주므로 매출에서 빼고, 쿠팡 수수료·배송비·리뷰 수수료만 지출로 잡습니다. 손익 분석에서 <b>리뷰 작업 공제</b>를 체크하면 반영됩니다. 기간을 여러 날로 정하면 건수를 날짜에 고르게 나눕니다.</p></div>
+      ${pv && html`<div>지출 <b>${plWon(pv.rev)}</b> <span className="muted">= 쿠팡 수수료 ${plWon(pv.rfee)} + 배송비 ${plWon(pv.rship2)} + 리뷰 수수료 ${plWon(pv.rcom)} + 부가세 ${plWon(pv.rvat)}${pv.rgoods ? ` + 도매가 ${plWon(pv.rgoods)}` : ""}${pv.revOut > 0 ? " · 이 상품은 도매가·배송비가 없어 배송비가 빠졌습니다. 상품 목록에서 먼저 넣어 주세요." : ""}</span></div>`}
+      <p className="muted">산 금액은 그대로 돌려주므로 매출에서 빼고, 쿠팡 수수료·배송비·리뷰 수수료·부가세만 지출로 잡습니다. 부가세는 매출로 신고되는 금액에서 쿠팡 수수료와 배송비를 뺀 금액의 1/11입니다. 손익 분석에서 <b>리뷰 작업 공제</b>를 체크하면 반영됩니다. 기간을 여러 날로 정하면 건수를 날짜에 고르게 나눕니다.</p></div>
     <div className="row" style=${{ marginBottom: 14 }}><${Period} keys=${["month", "prev", "30", "60"]} preset=${preset} range=${range} onChange=${(k, r) => { setPreset(k); setRange(r); }} /></div>
     <div className="kpis">${[[T.rq.toLocaleString() + "건", "리뷰 작업"], [plWon(T.revNet), "매출에서 뺄 금액 (돌려준 구매 금액)"], [plWon(T.rev), "지출 합계", "red"], [T.rq ? plWon(T.rev / T.rq) : "-", "1건당 지출"]].map(([n, l, c]) => html`<div key=${l} className=${"kpi " + (c || "")} style=${{ cursor: "default" }}><div className="n" style=${{ fontSize: 22 }}>${n}</div><div className="l">${l}</div></div>`)}</div>
-    <div className="card"><div className="scroll"><table className="tbl"><thead><tr><th>주문한 날</th><th>상품</th><th style=${R}>건수</th><th style=${R}>1건 구매 금액</th><th style=${R}>쿠팡 수수료</th><th style=${R}>배송비</th><th style=${R}>리뷰 수수료</th><th style=${R}>도매가</th><th style=${R}>지출 합계</th><th>메모</th><th></th></tr></thead><tbody>
-      ${rowsOf.map(({ e, o, t, known, sold }) => html`<tr key=${e.id}><td className="nowrap">${span(e)}</td><td><${PlName} name=${o.product_name} sub=${o.item_name} />${sold < e.qty && html`<span className="badge b-amber" title="판매 자료는 3시간마다 갱신됩니다">이 날 판매 기록 ${sold}개뿐</span>`}${!known && html` <span className="badge b-red">도매가 필요</span>`}</td><td style=${R}>${e.qty.toLocaleString()}</td><td style=${R}>${plWon(e.price)}</td><td style=${R}>${plWon(t.rfee)}</td><td style=${R}>${known ? plWon(t.rship2) : "-"}</td><td style=${R}>${plWon(t.rcom)}</td><td style=${R}>${e.goods_sent ? plWon(t.rgoods) : "-"}</td><td style=${R}><b>${plWon(t.rev)}</b></td><td className="muted">${e.memo || ""}</td>
+    <div className="card"><div className="scroll"><table className="tbl"><thead><tr><th>주문한 날</th><th>상품</th><th style=${R}>건수</th><th style=${R}>1건 구매 금액</th><th style=${R}>쿠팡 수수료</th><th style=${R}>배송비</th><th style=${R}>리뷰 수수료</th><th style=${R}>부가세</th><th style=${R}>도매가</th><th style=${R}>지출 합계</th><th>메모</th><th></th></tr></thead><tbody>
+      ${rowsOf.map(({ e, o, t, known, sold }) => html`<tr key=${e.id}><td className="nowrap">${span(e)}</td><td><${PlName} name=${o.product_name} sub=${o.item_name} />${sold < e.qty && html`<span className="badge b-amber" title="판매 자료는 3시간마다 갱신됩니다">이 날 판매 기록 ${sold}개뿐</span>`}${!known && html` <span className="badge b-red">도매가 필요</span>`}</td><td style=${R}>${e.qty.toLocaleString()}</td><td style=${R}>${plWon(e.price)}</td><td style=${R}>${plWon(t.rfee)}</td><td style=${R}>${known ? plWon(t.rship2) : "-"}</td><td style=${R}>${plWon(t.rcom)}</td><td style=${R}>${known ? plWon(t.rvat) : "-"}</td><td style=${R}>${e.goods_sent ? plWon(t.rgoods) : "-"}</td><td style=${R}><b>${plWon(t.rev)}</b></td><td className="muted">${e.memo || ""}</td>
         <td className="nowrap"><button className="btn sm" onClick=${() => editRow(e, o)}>수정</button> <button className="btn sm ghost" onClick=${() => del(e)}>삭제</button></td></tr>`)}
-      ${!rowsOf.length && html`<tr><td colSpan="11" className="empty">이 기간에 적은 리뷰 작업이 없습니다</td></tr>`}</tbody></table></div></div></div>`;
+      ${!rowsOf.length && html`<tr><td colSpan="12" className="empty">이 기간에 적은 리뷰 작업이 없습니다</td></tr>`}</tbody></table></div></div></div>`;
 }
 
 // ───────── 판매 추이 ─────────
