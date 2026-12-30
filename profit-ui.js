@@ -20,9 +20,15 @@ const PL = {
     out.vat = left / 11; out.profit = left - out.vat; out.known = true; out.netKnown = net;
     return out;
   },
+  // 반품 1건의 비용: 나갔다 돌아온 판매자 귀책은 왕복 택배비, 거기에 직접 적은 훼손 손실. 나가지 않은 건(출고중지)과 철회는 뺀다.
+  back(r, known, fee) {
+    if (r.release_status === "S" || r.pickup_state === "STOPPED" || r.fault_by === "WITHDRAWN") return null;
+    const rship = r.fault_by === "VENDOR" ? fee : 0, rloss = r.loss_amount || 0, ret = rship + rloss;
+    return { qty: 0, orders: 0, gross: 0, coupon: 0, net: 0, fee: 0, goods: 0, ship: 0, vat: 0, ret, rship, rloss, rn: 1, rv: r.fault_by === "VENDOR" ? 1 : 0, retOut: known ? 0 : ret, profit: known ? -ret : 0, known, netKnown: 0, channel: "ret" };
+  },
   sum(list) {
-    const t = { qty: 0, orders: 0, gross: 0, coupon: 0, net: 0, fee: 0, goods: 0, ship: 0, vat: 0, profit: 0, netKnown: 0, unknown: 0 };
-    list.forEach(x => { ["qty", "orders", "gross", "coupon", "net", "fee", "goods", "ship", "vat", "profit", "netKnown"].forEach(k => t[k] += x[k]); if (!x.known) t.unknown += x.net; });
+    const t = { ret: 0, rship: 0, rloss: 0, rn: 0, rv: 0, retOut: 0, qty: 0, orders: 0, gross: 0, coupon: 0, net: 0, fee: 0, goods: 0, ship: 0, vat: 0, profit: 0, netKnown: 0, unknown: 0 };
+    list.forEach(x => { ["qty", "orders", "gross", "coupon", "net", "fee", "goods", "ship", "vat", "profit", "netKnown", "ret", "rship", "rloss", "rn", "rv", "retOut"].forEach(k => t[k] += x[k] || 0); if (!x.known) t.unknown += x.net; });
     t.margin = t.netKnown > 0 ? t.profit / t.netKnown : null; return t;
   },
   // 기간의 앞 절반과 뒤 절반의 하루 평균을 비교. 판매가 적어 우연일 수 있으면 단정하지 않는다.
@@ -48,13 +54,14 @@ async function plAll(table, storeId, tune) {
   }
 }
 // 공통 자료: 옵션·도매가·설정 + 필요한 날짜의 판매
-function usePl(store, products, from, to) {
-  const [base, setBase] = useState(null), [rows, setRows] = useState(null), [err, setErr] = useState(""), [n, setN] = useState(0);
+function usePl(store, products, from, to, withBack) {
+  const [backs, setBacks] = useState([]), [base, setBase] = useState(null), [rows, setRows] = useState(null), [err, setErr] = useState(""), [n, setN] = useState(0);
   useEffect(() => { let on = true; setErr("");
     Promise.all([plAll("pl_options", store.id, q => q.order("vendor_item_id")), plAll("pl_costs", store.id, q => q.order("id")), plAll("pl_settings", store.id, q => q.order("store_id"))])
       .then(([o, c, s]) => on && setBase({ options: o, costs: c, setting: s[0] || { fee_rate: 10.6 } })).catch(e => on && setErr(plErr(e))); return () => { on = false; }; }, [store.id, n]);
   useEffect(() => { let on = true; if (!from || !to || from > to) return; setRows(null);
-    plAll("pl_daily", store.id, q => q.gte("day", from).lte("day", to).order("day").order("vendor_item_id").order("channel")).then(r => on && setRows(r)).catch(e => on && setErr(plErr(e))); return () => { on = false; }; }, [store.id, from, to, n]);
+    Promise.all([plAll("pl_daily", store.id, q => q.gte("day", from).lte("day", to).order("day").order("vendor_item_id").order("channel")),
+      withBack ? plAll("cs_returns", store.id, q => q.gte("return_created_at", from + "T00:00:00+09:00").lte("return_created_at", to + "T23:59:59+09:00").order("receipt_id")) : []]).then(([r, b]) => { if (on) { setBacks(b); setRows(r); } }).catch(e => on && setErr(plErr(e))); return () => { on = false; }; }, [store.id, from, to, n]);
   const model = useMemo(() => {
     if (!base) return null;
     const byName = {}; products.forEach(p => byName[PL.norm(p.coupang_name)] = p);
@@ -62,9 +69,15 @@ function usePl(store, products, from, to) {
     const opt = {}; base.options.forEach(o => { const p = byName[PL.norm(o.product_name)]; opt[o.vendor_item_id] = { ...o, prod: p, key: p ? PL.itemKey(p) : null, n: o.units || PL.parseUnits(o.item_name) }; });
     const costOf = (key, day) => { const l = costs[key]; if (!l) return null; let hit = l[0]; l.forEach(c => { if (c.valid_from <= day) hit = c; }); return hit; };
     const calc = r => { const o = opt[r.vendor_item_id] || { n: 1, key: null, product_name: "이름 없는 상품" }; return { ...PL.line(r, o.key && costOf(o.key, r.day), o.n, Number(base.setting.fee_rate)), day: r.day, vid: r.vendor_item_id, channel: r.channel, o }; };
-    return { ...base, opt, costs, costOf, calc };
+    const back = r => {
+      const day = new Date(new Date(r.return_created_at).getTime() + 324e5).toISOString().slice(0, 10), [, name, item] = (r.product_name || "").match(/^(.*?)(?:,([^,]*))?$/) || [];
+      let o = opt[r.vendor_item_id];
+      if (!o) { const p = byName[PL.norm(name)]; o = { vendor_item_id: r.vendor_item_id || "r" + r.receipt_id, product_name: name || "이름 없는 상품", item_name: item || "", prod: p, key: p ? PL.itemKey(p) : null, n: 1 }; }
+      const x = PL.back(r, !!(o.key && costOf(o.key, day)), base.setting.return_fee ?? 6000); return x && { ...x, day, vid: o.vendor_item_id, o };
+    };
+    return { ...base, opt, costs, costOf, calc, back };
   }, [base, products]);
-  return { model, rows, err, reload: () => setN(x => x + 1) };
+  return { model, rows, backs, err, reload: () => setN(x => x + 1) };
 }
 
 // ───────── 기간 고르기 ─────────
@@ -123,24 +136,25 @@ function ProfitPage({ store, products, go }) {
   const [preset, setPreset] = useState("30"), [range, setRange] = useState(plRange("30")), [group, setGroup] = useState("prod"), [chart, setChart] = useState("profit");
   const [sort, setSort] = useState("profit"), [asc, setAsc] = useState(false), [open, setOpen] = useState(null), [q, setQ] = useState("");
   const len = PL.days(range[0], range[1]).length, prevFrom = PL.add(range[0], -len);
-  const { model: m, rows, err, reload } = usePl(store, products, prevFrom, range[1]);
+  const { model: m, rows, backs, err, reload } = usePl(store, products, prevFrom, range[1], true);
+  async function setReturnFee() { const x = prompt("판매자 귀책 반품 1건당 왕복 택배비(원)를 적어 주세요.", String(m.setting.return_fee ?? 6000)); if (x == null) return; const n = Number(x.replace(/[,\s원]/g, "")); if (x.trim() === "" || !(n >= 0 && n <= 1000000)) { alert("숫자로 적어 주세요"); return; } const { error } = await sb.from("pl_settings").upsert({ store_id: store.id, return_fee: Math.round(n) }, { onConflict: "store_id" }); if (error) alert(plErr(error)); else reload(); }
   async function setFee() { const x = prompt("쿠팡 판매수수료율(%)을 적어 주세요. 부가세는 빼고 적습니다.", String(Number(m.setting.fee_rate))); if (x == null) return; const n = Number(x); if (x.trim() === "" || !(n >= 0 && n <= 50)) { alert("0~50 사이 숫자로 적어 주세요"); return; } const { error } = await sb.from("pl_settings").upsert({ store_id: store.id, fee_rate: n }, { onConflict: "store_id" }); if (error) alert(plErr(error)); else reload(); }
   const v = useMemo(() => {
     if (!m || !rows) return null;
-    const all = rows.map(m.calc), cur = all.filter(x => x.day >= range[0]), old = all.filter(x => x.day < range[0]);
+    const all = [...rows.map(m.calc), ...backs.map(m.back).filter(Boolean)], cur = all.filter(x => x.day >= range[0]), old = all.filter(x => x.day < range[0]);
     const byDay = {}; cur.forEach(x => (byDay[x.day] = byDay[x.day] || []).push(x));
     const days = PL.days(range[0], range[1]), G = {}; let list;
     if (group === "month" || group === "day") { cur.forEach(x => { const k = group === "day" ? x.day : x.day.slice(0, 7); (G[k] = G[k] || { key: k, name: group === "day" ? `${plDay(k)} (${plWeek(k)})` : k.replace("-", "년 ") + "월", l: [] }).l.push(x); }); }
     else { const g = PL_GROUP[group]; cur.forEach(x => { const k = g.key(x.o); (G[k] = G[k] || { key: k, name: g.name(x.o), sub: g.sub(x.o), l: [] }).l.push(x); }); }
     list = Object.values(G).map(x => ({ ...x, ...PL.sum(x.l) }));
     return { cur: PL.sum(cur), old: PL.sum(old), hasOld: old.length > 0, days, daily: days.map(d => PL.sum(byDay[d] || [])), list, rg: PL.sum(cur.filter(x => x.channel === "rg" && !x.known)), miss: PL.sum(cur.filter(x => x.channel !== "rg" && !x.known)) };
-  }, [m, rows, range, group]);
-  const cols = [["qty", "판매"], ["net", "매출(쿠폰 뺀)"], ["goods", "도매가"], ["ship", "배송비"], ["fee", "쿠팡 수수료"], ["vat", "부가세"], ["profit", "순이익"], ["margin", "마진율"]];
+  }, [m, rows, backs, range, group]);
+  const cols = [["qty", "판매"], ["net", "매출(쿠폰 뺀)"], ["goods", "도매가"], ["ship", "배송비"], ["fee", "쿠팡 수수료"], ["vat", "부가세"], ["ret", "반품 비용"], ["profit", "순이익"], ["margin", "마진율"]];
   const time = group === "day" || group === "month";
   const list = v ? v.list.filter(x => !q || (x.name + (x.sub || "")).toLowerCase().includes(q.toLowerCase())).sort((a, b) => { const A = sort === "name" ? a.key : a[sort] ?? -1e15, B = sort === "name" ? b.key : b[sort] ?? -1e15; return (A < B ? -1 : A > B ? 1 : 0) * (asc ? 1 : -1); }) : [];
   const head = (k, l) => html`<th key=${k} style=${k === "name" ? {} : { textAlign: "right" }}><button className="btn ghost sm" style=${{ padding: 0, fontWeight: 600 }} onClick=${() => { if (sort === k) setAsc(!asc); else { setSort(k); setAsc(k === "name"); } }}>${l}${sort === k ? (asc ? " ▴" : " ▾") : ""}</button></th>`;
   const num = { textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" };
-  const cells = x => { const none = x.netKnown === 0 && x.net > 0; return cols.map(([k]) => html`<td key=${k} style=${{ ...num, ...(k === "profit" ? { fontWeight: 650, color: x.profit < 0 ? "var(--red)" : undefined } : {}) }}>${k === "qty" ? x.qty.toLocaleString() : none && !["net", "fee"].includes(k) ? html`<span className="muted">-</span>` : k === "margin" ? plPct(x.margin) : plWon(x[k])}${k === "profit" && !none && x.unknown > 0 ? html`<div className="muted" style=${{ fontWeight: 400, fontSize: 12 }}>일부 제외</div>` : ""}</td>`); };
+  const cells = x => { const none = x.netKnown === 0 && (x.net > 0 || x.retOut > 0); return cols.map(([k]) => html`<td key=${k} style=${{ ...num, ...(k === "profit" ? { fontWeight: 650, color: x.profit < 0 ? "var(--red)" : undefined } : {}) }}>${k === "qty" ? x.qty.toLocaleString() : none && !["net", "fee", "ret"].includes(k) ? html`<span className="muted">-</span>` : k === "margin" ? plPct(x.margin) : plWon(x[k])}${k === "ret" && x.rn > 0 ? html`<div className="muted" style=${{ fontSize: 12 }}>반품 ${x.rn}건</div>` : ""}${k === "profit" && !none && x.unknown > 0 ? html`<div className="muted" style=${{ fontWeight: 400, fontSize: 12 }}>일부 제외</div>` : ""}</td>`); };
   const tile = (n, l, old, now, cls) => html`<div className=${"kpi " + (cls || "")} style=${{ cursor: "default" }}><div className="n" style=${{ fontSize: 22 }}>${n}</div><div className="l">${l}</div>${v.hasOld && old > 0 && html`<div className="muted" style=${{ fontSize: 12.5 }}>직전 ${len}일보다 ${plPct(now / old - 1, true)}</div>`}</div>`;
   return html`<div>
     <div className="row" style=${{ marginBottom: 4 }}><${Period} keys=${["1", "7", "30", "month", "prev"]} preset=${preset} range=${range} onChange=${(k, r) => { setPreset(k); setRange(r); }} /><span className="sp"></span><${PlSync} m=${m} /></div>
@@ -150,6 +164,7 @@ function ProfitPage({ store, products, go }) {
         <div className="kpi" style=${{ cursor: "default" }}><div className="n" style=${{ fontSize: 22 }}>${plPct(v.cur.margin)}</div><div className="l">마진율</div>${v.hasOld && v.old.margin != null && html`<div className="muted" style=${{ fontSize: 12.5 }}>직전 ${len}일 ${plPct(v.old.margin)}</div>`}</div></div>
       ${v.miss.net > 0 && html`<div className="card warn row"><span><b>도매가를 모르는 매출 ${plWon(v.miss.net)}</b>은 순이익과 마진율에서 뺐습니다. 상품 목록에서 도매가를 넣으면 바로 포함됩니다.</span><button className="btn sm" onClick=${() => go("products")}>도매가 넣기</button></div>`}
       ${v.rg.net > 0 && html`<div className="muted" style=${{ marginBottom: 12 }}>로켓그로스 매출 ${plWon(v.rg.net)}은 입출고·배송 비용을 몰라 순이익에서 뺐습니다. 상품 목록에서 그로스 비용을 넣으면 포함됩니다.</div>`}
+      ${v.cur.rn > 0 && html`<div className="muted" style=${{ marginBottom: 12 }}>반품 ${v.cur.rn}건 · 비용 <b>${plWon(v.cur.ret)}</b> = 판매자 귀책 ${v.cur.rv}건 × ${plWon(m.setting.return_fee ?? 6000)} + 훼손 손실 ${plWon(v.cur.rloss)}${v.cur.retOut > 0 ? ` (이 중 ${plWon(v.cur.retOut)}은 도매가를 모르는 상품이라 순이익에 아직 안 들어감)` : ""} <button className="btn ghost sm" onClick=${setReturnFee}>반품비 바꾸기</button></div>`}
       <div className="card"><div className="card-head"><h3>일별 ${chart === "profit" ? "순이익" : chart === "net" ? "매출" : "판매량"}</h3><div className="filters" style=${{ margin: 0 }}>${[["profit", "순이익"], ["net", "매출"], ["qty", "판매량"]].map(([k, l]) => html`<button key=${k} className=${"chip" + (chart === k ? " on" : "")} onClick=${() => setChart(k)}>${l}</button>`)}</div></div>
         <${DayBars} days=${v.days} values=${v.daily.map(x => x[chart])} format=${chart === "qty" ? n => n.toLocaleString() + "개" : plWon} label="일별 그래프" /></div>
       <div className="card"><div className="toolbar"><div className="filters">${[...Object.entries(PL_GROUP).map(([k, g]) => [k, g.l]), ["day", "일별"], ["month", "월별"]].map(([k, l]) => html`<button key=${k} className=${"chip" + (group === k ? " on" : "")} onClick=${() => { setGroup(k); setOpen(null); const t = k === "day" || k === "month"; if (t) { setSort("name"); setAsc(false); } else if (sort === "name") { setSort("profit"); setAsc(false); } }}>${l}</button>`)}</div>
@@ -158,8 +173,8 @@ function ProfitPage({ store, products, go }) {
           ${list.map(x => { const can = group === "item" || group === "prod", isOpen = can && open === x.key, sub = {}; if (isOpen) x.l.forEach(l => (sub[l.vid] = sub[l.vid] || []).push(l));
             return html`<${React.Fragment} key=${x.key}><tr style=${can ? { cursor: "pointer" } : {}} onClick=${() => can && setOpen(isOpen ? null : x.key)}><td><${PlName} name=${x.name + (can ? (isOpen ? " ▴" : " ▾") : "")} sub=${x.sub} /></td>${cells(x)}</tr>
               ${isOpen && Object.entries(sub).map(([id, l]) => ({ id, o: l[0].o, ...PL.sum(l) })).sort((a, b) => b.net - a.net).map(s => html`<tr key=${s.id} style=${{ background: "#fafbfc" }}><td style=${{ paddingLeft: 24 }}>${s.o.item_name || "옵션"}${group === "item" && html`<div className="muted" style=${{ fontSize: 12 }}>${short(s.o.product_name, 44)}</div>`}</td>${cells(s)}</tr>`)}<//>`; })}
-          ${!list.length && html`<tr><td colSpan="9" className="empty">이 기간에 판매가 없습니다</td></tr>`}</tbody></table></div>
-        <p className="muted">순이익 = 판매액 − 내 쿠폰 할인 − 쿠팡 수수료(${Number(m.setting.fee_rate)}% + 부가세) − 도매가 − 배송비 − 부가세(남은 금액의 1/11). 광고비, 반품 배송비, 도서산간 추가비는 아직 빠져 있습니다. <button className="btn ghost sm" onClick=${setFee}>수수료율 바꾸기</button></p></div></div>`}
+          ${!list.length && html`<tr><td colSpan="10" className="empty">이 기간에 판매가 없습니다</td></tr>`}</tbody></table></div>
+        <p className="muted">순이익 = 판매액 − 내 쿠폰 할인 − 쿠팡 수수료(${Number(m.setting.fee_rate)}% + 부가세) − 도매가 − 배송비 − 부가세(남은 금액의 1/11) − 반품 비용. 반품은 접수한 날에 넣고, 나가기 전에 멈춘 출고중지 완료 건은 뺍니다. 광고비, 도서산간 추가비는 아직 빠져 있습니다. <button className="btn ghost sm" onClick=${setFee}>수수료율 바꾸기</button></p></div></div>`}
   </div>`;
 }
 

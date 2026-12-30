@@ -17,7 +17,7 @@
 <script src="op-core.js?v=f326e60c"></script>
 <script src="op-ui.js?v=55d2cd1f"></script>
 <script src="coupon-ui.js?v=afc029e4"></script>
-<script src="profit-ui.js?v=614fc6c0"></script>
+<script src="profit-ui.js?v=3dac0d13"></script>
 <style>
 :root{--bg:#f4f5f7;--card:#fff;--line:#e7e9ee;--line2:#f0f1f4;--text:#14161a;--sub:#6b7280;--faint:#9aa1ad;
   --accent:#3056e8;--accent-weak:#edf1fe;--accent-ink:#2342c4;
@@ -591,15 +591,21 @@ function Returns({ data, filter, setFilter, reload }) {
     if ((r.memo || "") === memo) return;
     await sb.from("cs_returns").update({ memo }).match({ store_id: r.store_id, receipt_id: r.receipt_id }); reload();
   }
+  const lossOn = returns.some(r => "loss_amount" in r);   // 훼손 손실 칸(SQL 실행 후)
+  async function saveLoss(r, el) {
+    const n = Number(el.value.replace(/[^\d]/g, "").slice(0, 8)); if (n === (r.loss_amount || 0)) { el.value = n ? n.toLocaleString() : ""; return; }
+    const { error } = await sb.from("cs_returns").update({ loss_amount: n }).match({ store_id: r.store_id, receipt_id: r.receipt_id });
+    if (error) alert("훼손 손실을 저장하지 못했습니다: " + error.message); else { el.value = n ? n.toLocaleString() : ""; reload(); }
+  }
   const F = (k, l) => html`<button className=${"chip " + (filter === k ? "on" : "")} onClick=${() => setFilter(k)}>${l}</button>`;
   return html`<div className="card">
     <div className="filters">${F("ACTIVE", "진행 중")}${F("MISSING", "회수 누락 의심")}${F("LATE", `3영업일↑ 미집화 ${returns.filter(latePickup).length || ""}`)}${F("MOVING", "회수 이동 중")}${F("REFUND", "환불 체크 대기")}${F("NO_ORIGINAL", "원송장 없음")}${F("ALL", "전체")}</div>
     <div className="muted" style=${{ marginBottom: 8 }}>회수 상태는 수집 프로그램이 택배사 공식 조회로 자동 판정합니다. 사람이 할 일은 <b>환불 체크</b>뿐입니다.</div>
     <div className="scroll"><table className="tbl"><thead><tr>
-      <th>반품 접수</th><th>고객 · 주문번호 · 상품</th><th>쿠팡</th><th>원송장</th><th>반품송장</th><th>회수 상태</th><th>환불</th><th>메모</th></tr></thead><tbody>
+      <th>반품 접수</th><th>고객 · 주문번호 · 상품</th><th>쿠팡</th><th>원송장</th><th>반품송장</th><th>회수 상태</th><th>환불</th>${lossOn && html`<th title="훼손되어 다시 팔 수 없을 때 손해 본 금액. 손익 분석의 순이익에서 빠집니다.">훼손 손실(원)</th>`}<th>메모</th></tr></thead><tbody>
       ${rows.map(r => html`<tr key=${r.receipt_id} className=${r.refund_done ? "dim" : ""}>
         <td><div>${fmt(r.return_created_at, false)}</div>${missingPickup(r) && html`<span className="badge b-red">${bizDaysSince(r.return_created_at)}영업일 경과</span>`}</td>
-        <td style=${{ minWidth: 220 }}>${r.customer_name && html`<div><b>${r.customer_name}</b></div>`}<div className="mono">${r.order_id}</div><div className="muted">${(r.product_name || "").slice(0, 36)}</div><div className="muted">${r.reason_text || ""}</div></td>
+        <td style=${{ minWidth: 220 }}>${r.customer_name && html`<div><b>${r.customer_name}</b></div>`}<div className="mono">${r.order_id}</div><div className="muted">${(r.product_name || "").slice(0, 36)}</div><div className="muted">${r.reason_text || ""}${{ VENDOR: " · 판매자 귀책", CUSTOMER: " · 고객 귀책", WITHDRAWN: " · 고객이 철회" }[r.fault_by] || ""}</div></td>
         <td>${r.coupang_refunded ? html`<span className="badge b-amber">쿠팡 환불됨</span>` : html`<span className="badge b-gray">${r.receipt_status === "RETURNS_UNCHECKED" ? "반품접수" : (r.receipt_status || "")}</span>`}</td>
         <td>${r.original_invoice ? html`<${Inv} courier=${r.original_courier} inv=${r.original_invoice} /><div className="muted">${r.original_courier || ""}${r.original_source === "manual" ? " · 직접입력" : ""}</div>` : html`<${OriginalInput} r=${r} reload=${reload} />`}</td>
         <td><${Inv} courier=${r.return_courier || r.original_courier} inv=${r.return_invoice} />
@@ -607,9 +613,10 @@ function Returns({ data, filter, setFilter, reload }) {
         <td><${Badge} map=${PICKUP} k=${r.pickup_state || "NO_ORIGINAL"} /><${LateBadge} r=${r} />
           <div className="muted">${r.pickup_last_event || ""} ${fmt(r.pickup_last_at)}</div></td>
         <td><label className="row"><input type="checkbox" checked=${r.refund_done} onChange=${() => toggleRefund(r)} />${r.refund_done ? fmt(r.refund_done_at, false) : ""}</label></td>
+        ${lossOn && html`<td><input className="in" inputMode="numeric" aria-label="훼손 손실 금액" placeholder="없음" style=${{ width: 90 }} defaultValue=${r.loss_amount ? r.loss_amount.toLocaleString() : ""} onBlur=${e => saveLoss(r, e.target)} onKeyDown=${e => e.key === "Enter" && e.target.blur()} /></td>`}
         <td><input className="in" style=${{ width: 140 }} defaultValue=${r.memo || ""} onBlur=${e => saveMemo(r, e.target.value)} /></td>
       </tr>`)}
-      ${!rows.length && html`<tr><td colspan="8" className="muted">해당하는 반품이 없습니다.</td></tr>`}
+      ${!rows.length && html`<tr><td colspan="9" className="muted">해당하는 반품이 없습니다.</td></tr>`}
     </tbody></table></div></div>`;
 }
 
