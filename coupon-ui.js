@@ -164,32 +164,28 @@ function InstantCoupons({ d, run }) {
 // ───────── 다운로드쿠폰 ─────────
 const newPolicy = () => ({ min: "", discount: "", max: "" });
 function DownloadForm({ d, used, store, init, onClose, load }) {
-  const [mode, setMode] = useState("new");
-  const [f, setF] = useState(() => ({ title: (init && init.title) || "", type: (init && init.policies[0] && init.policies[0].type) || "PRICE", days: (init && init.days) || 3, auto: init ? init.auto_renew || init.state !== "active" : true, until: "", when: "asap", start: localInput(cpnTomorrow()), daily: (init && init.policies[0] && init.policies[0].daily) || 1, no: "" }));
+  const [f, setF] = useState(() => ({ title: (init && init.title) || "", type: (init && init.policies[0] && init.policies[0].type) || "PRICE", days: (init && init.days) || 3, auto: init ? init.auto_renew || init.state !== "active" : true, until: "", when: "asap", start: localInput(cpnTomorrow()), daily: (init && init.policies[0] && init.policies[0].daily) || 1 }));
   const [pol, setPol] = useState(() => init && init.policies.length ? init.policies.map(p => ({ min: p.min, discount: p.discount, max: p.max || "" })) : [newPolicy()]);
   const [ids, setIds] = useState(() => init ? init.vendor_item_ids.filter(i => d.byId[i]) : []), [busy, setBusy] = useState(false);
   const set = (k, v) => setF(x => ({ ...x, [k]: v })), setP = (i, k, v) => setPol(a => a.map((p, n) => n === i ? { ...p, [k]: v } : p));
-  const rate = f.type === "RATE", days = Number(f.days), imp = mode === "import";
+  const rate = f.type === "RATE", days = Number(f.days);
   const polBad = pol.map(p => { const m = Number(p.min), x = Number(p.discount); return !(m > 0) || !(x > 0) ? "할인 조건을 모두 적어 주세요" : rate ? (x > 99 || !Number.isInteger(x) ? "할인율은 1~99 사이입니다" : !(Number(p.max) >= 10 && Number(p.max) % 10 === 0) ? "최대 할인금액을 10원 단위로 적어 주세요" : "") : x % 10 ? "할인 금액은 10원 단위입니다" : x >= m ? "할인 금액이 최소 구매금액보다 작아야 합니다" : ""; }).find(Boolean);
-  const bad = (imp ? (!/^\d{5,}$/.test(f.no.trim()) ? "쿠폰 번호를 숫자로 적어 주세요" : "") : !f.title.trim() ? "쿠폰 이름을 적어 주세요" : polBad)
-    || (!(days >= 1 && days <= 90 && Number.isInteger(days)) ? "기간은 1~90일입니다" : !ids.length ? "상품을 골라 주세요" : ids.length > 100 ? "쿠팡 규칙상 옵션은 100개까지입니다" : !imp && f.when === "at" && !(new Date(f.start) - Date.now() > 65 * 60e3) ? "시작은 지금부터 1시간 10분 뒤 이후로 정해 주세요 (쿠팡 규칙)" : "");
+  const bad = (!f.title.trim() ? "쿠폰 이름을 적어 주세요" : polBad)
+    || (!(days >= 1 && days <= 90 && Number.isInteger(days)) ? "기간은 1~90일입니다" : !ids.length ? "상품을 골라 주세요" : ids.length > 100 ? "쿠팡 규칙상 옵션은 100개까지입니다" : f.when === "at" && !(new Date(f.start) - Date.now() > 65 * 60e3) ? "시작은 지금부터 1시간 10분 뒤 이후로 정해 주세요 (쿠팡 규칙)" : "");
   const policies = pol.map(p => ({ title: f.title.trim(), type: f.type, min: Number(p.min), discount: Number(p.discount), max: rate ? Number(p.max) : null, daily: Number(f.daily) || 1 }));
   async function save() {
-    const auto = imp || f.auto;
-    const big = !imp && policies.some(p => (rate ? p.discount / 100 : p.discount / p.min) >= 0.3) ? "\n\n⚠ 할인이 구매금액의 30% 이상인 조건이 있습니다." : "";
-    if (!confirm(imp ? `쿠팡 쿠폰 ${f.no.trim()}번을 가져와, 끝날 때마다 ${days}일짜리로 자동 재등록합니다.\n상품: 옵션 ${ids.length}개${f.until ? `\n${f.until}까지` : "\n끄기 전까지 계속"}\n\n진행할까요?`
-      : `쿠팡에 다운로드쿠폰을 만듭니다.\n\n이름(고객에게 보임): ${f.title.trim()}\n${policies.map(p => "· " + policyText(p)).join("\n")}\n상품: 옵션 ${ids.length}개\n기간: ${days}일 (${f.when === "asap" ? "약 1시간 뒤 시작" : f.start.replace("T", " ") + " 시작"})\n자동 재등록: ${auto ? (f.until ? f.until + "까지 반복" : "끄기 전까지 계속 반복") : "안 함"}${big}\n\n만들까요?`)) return;
+    const auto = f.auto;
+    const big = policies.some(p => (rate ? p.discount / 100 : p.discount / p.min) >= 0.3) ? "\n\n⚠ 할인이 구매금액의 30% 이상인 조건이 있습니다." : "";
+    if (!confirm(`쿠팡에 다운로드쿠폰을 만듭니다.\n\n이름(고객에게 보임): ${f.title.trim()}\n${policies.map(p => "· " + policyText(p)).join("\n")}\n상품: 옵션 ${ids.length}개\n기간: ${days}일 (${f.when === "asap" ? "약 1시간 뒤 시작" : f.start.replace("T", " ") + " 시작"})\n자동 재등록: ${auto ? (f.until ? f.until + "까지 반복" : "끄기 전까지 계속 반복") : "안 함"}${big}\n\n만들까요?`)) return;
     setBusy(true);
     const row = { store_id: store.id, days, vendor_item_ids: ids, auto_renew: auto, renew_until: auto && f.until ? f.until : null };
-    const { error } = await sb.from("cs_coupon_plans").insert(imp ? { ...row, state: "import", coupon_id: Number(f.no.trim()) } : { ...row, state: "new", title: f.title.trim(), policies, first_start: f.when === "at" ? new Date(f.start).toISOString() : null });
+    const { error } = await sb.from("cs_coupon_plans").insert({ ...row, state: "new", title: f.title.trim(), policies, first_start: f.when === "at" ? new Date(f.start).toISOString() : null });
     setBusy(false);
     if (error) { alert(cpnErr(error)); return; }
     couponSignal(store.id); load(); onClose();
   }
   return html`<div className="card"><div className="card-head"><h3>${init ? "같은 설정으로 새 다운로드쿠폰" : "새 다운로드쿠폰"}</h3><button className="btn ghost sm" onClick=${onClose}>닫기</button></div>
-    ${!init && html`<div className="filters"><button className=${"chip " + (!imp ? "on" : "")} onClick=${() => setMode("new")}>새로 만들기</button><button className=${"chip " + (imp ? "on" : "")} onClick=${() => setMode("import")}>Wing에서 만든 쿠폰 이어받기</button></div>`}
-    ${imp ? html`<div className="field"><label>쿠팡 쿠폰 번호 (Wing 할인쿠폰 목록에 있는 숫자)</label><input className="in" style=${{ maxWidth: 260 }} value=${f.no} onChange=${e => set("no", e.target.value)} placeholder="예: 16513129" /><span className="muted">할인 내용은 쿠팡에서 그대로 가져옵니다. 적용 상품은 쿠팡이 알려주지 않아서 아래에서 직접 골라 주세요.</span></div>`
-      : html`<div className="grid2"><div className="field"><label>쿠폰 이름 <span className="req">고객에게 보입니다</span></label><input className="in" maxLength="45" value=${f.title} onChange=${e => set("title", e.target.value)} placeholder="예: 3만원 이상 3천원 할인" /></div>
+    <div className="grid2"><div className="field"><label>쿠폰 이름 <span className="req">고객에게 보입니다</span></label><input className="in" maxLength="45" value=${f.title} onChange=${e => set("title", e.target.value)} placeholder="예: 3만원 이상 3천원 할인" /></div>
         <div className="field"><label>할인 방식</label><select className="in" value=${f.type} onChange=${e => set("type", e.target.value)}><option value="PRICE">금액 할인 (원)</option><option value="RATE">비율 할인 (%)</option></select></div></div>
       <div className="field"><label>할인 조건 (최대 3개)</label>${pol.map((p, i) => html`<div key=${i} className="row" style=${{ marginBottom: 6 }}>
         <input className="in" style=${{ width: 120 }} type="number" min="0" value=${p.min} onChange=${e => setP(i, "min", e.target.value)} placeholder="30000" />원 이상 사면
@@ -198,12 +194,21 @@ function DownloadForm({ d, used, store, init, onClose, load }) {
         ${pol.length > 1 && html`<button className="btn ghost sm" onClick=${() => setPol(pol.filter((_, n) => n !== i))}>빼기</button>`}</div>`)}
         ${pol.length < 3 && html`<div><button className="btn sm" onClick=${() => setPol([...pol, newPolicy()])}>+ 조건 추가</button></div>`}</div>
       <div className="grid2"><div className="field"><label>한 사람이 하루에 받을 수 있는 개수</label><input className="in" type="number" min="1" max="9999" value=${f.daily} onChange=${e => set("daily", e.target.value)} /></div>
-        <div className="field"><label>시작</label><div className="row"><select className="in" value=${f.when} onChange=${e => set("when", e.target.value)}><option value="asap">가능한 빨리 (약 1시간 뒤)</option><option value="at">시각 정하기</option></select>${f.when === "at" && html`<input className="in" type="datetime-local" value=${f.start} onChange=${e => set("start", e.target.value)} />`}</div></div></div>`}
-    <div className="field"><label>쿠폰 기간${imp ? " (다음 쿠폰부터)" : ""}</label><div className="row">${[1, 3, 5, 7, 14].map(n => html`<button key=${n} className=${"chip " + (days === n ? "on" : "")} onClick=${() => set("days", n)}>${n}일</button>`)}<input className="in" style=${{ width: 80 }} type="number" min="1" max="90" value=${f.days} onChange=${e => set("days", e.target.value)} />일</div></div>
-    <div className="hint" style=${{ marginBottom: 10 }}><label className="row" style=${{ cursor: "pointer" }}><input type="checkbox" checked=${imp || f.auto} disabled=${imp} onChange=${e => set("auto", e.target.checked)} /><b>만료되면 자동으로 새로 등록</b></label>
-      ${(imp || f.auto) && html`<div className="row" style=${{ marginTop: 6 }}>언제까지 <input className="in" type="date" value=${f.until} min=${localInput(new Date()).slice(0, 10)} onChange=${e => set("until", e.target.value)} /><span>${f.until ? "까지만 반복합니다" : "비워 두면 끄기 전까지 계속 반복합니다"}</span></div>`}</div>
+        <div className="field"><label>시작</label><div className="row"><select className="in" value=${f.when} onChange=${e => set("when", e.target.value)}><option value="asap">가능한 빨리 (약 1시간 뒤)</option><option value="at">시각 정하기</option></select>${f.when === "at" && html`<input className="in" type="datetime-local" value=${f.start} onChange=${e => set("start", e.target.value)} />`}</div></div></div>
+    <div className="field"><label>쿠폰 기간</label><div className="row">${[1, 3, 5, 7, 14].map(n => html`<button key=${n} className=${"chip " + (days === n ? "on" : "")} onClick=${() => set("days", n)}>${n}일</button>`)}<input className="in" style=${{ width: 80 }} type="number" min="1" max="90" value=${f.days} onChange=${e => set("days", e.target.value)} />일</div></div>
+    <div className="hint" style=${{ marginBottom: 10 }}><label className="row" style=${{ cursor: "pointer" }}><input type="checkbox" checked=${f.auto} onChange=${e => set("auto", e.target.checked)} /><b>만료되면 자동으로 새로 등록</b></label>
+      ${f.auto && html`<div className="row" style=${{ marginTop: 6 }}>언제까지 <input className="in" type="date" value=${f.until} min=${localInput(new Date()).slice(0, 10)} onChange=${e => set("until", e.target.value)} /><span>${f.until ? "까지만 반복합니다" : "비워 두면 끄기 전까지 계속 반복합니다"}</span></div>`}</div>
     <div className="field"><label>쿠폰을 적용할 상품</label><${OptionPicker} d=${d} value=${ids} onChange=${setIds} used=${used} max=${100} /></div>
-    <div className="row"><button className="btn pri" disabled=${busy || !!bad} onClick=${save}>${imp ? "가져와서 자동 재등록" : "쿠팡에 쿠폰 만들기"}</button>${bad && html`<span className="muted">${bad}</span>`}</div></div>`;
+    <div className="row"><button className="btn pri" disabled=${busy || !!bad} onClick=${save}>쿠팡에 쿠폰 만들기</button>${bad && html`<span className="muted">${bad}</span>`}</div></div>`;
+}
+
+// 자동 재등록 켜기·바꾸기: 며칠짜리로, 언제까지 반복할지
+function RenewSet({ p, onSave, onClose }) {
+  const [days, setDays] = useState(p.days), [until, setUntil] = useState(p.renew_until || ""), n = Number(days), ok = Number.isInteger(n) && n >= 1 && n <= 90;
+  return html`<div className="hint"><div>지금 쿠폰은 <b>${fmt(p.coupon_end)}</b>까지 그대로 가고, 끝나면 같은 할인·상품으로 다시 등록합니다.</div>
+    <div className="row" style=${{ marginTop: 6 }}>${[1, 3, 5, 7].map(x => html`<button key=${x} className=${"chip " + (n === x ? "on" : "")} onClick=${() => setDays(x)}>${x}일</button>`)}<input className="in" style=${{ width: 66, padding: "4px 8px" }} type="number" min="1" max="90" value=${days} onChange=${e => setDays(e.target.value)} />일마다</div>
+    <div className="row" style=${{ marginTop: 6 }}><input className="in" style=${{ padding: "4px 8px" }} type="date" min=${localInput(new Date()).slice(0, 10)} value=${until} onChange=${e => setUntil(e.target.value)} />${until ? "까지 반복" : "비우면 계속 반복"}</div>
+    <div className="row" style=${{ marginTop: 8 }}><button className="btn pri sm" disabled=${!ok} onClick=${() => onSave(n, until || null)}>${p.auto_renew ? "저장" : "자동 재등록 켜기"}</button><button className="btn ghost sm" onClick=${onClose}>취소</button>${!ok && html`<span className="err" style=${{ margin: 0 }}>1~90일로 적어 주세요</span>`}</div></div>`;
 }
 
 function planBadge(p) {
@@ -213,12 +218,12 @@ function planBadge(p) {
   return new Date(p.coupon_start) > new Date() ? ["시작 전", "b-blue"] : new Date(p.coupon_end) > new Date() ? ["진행 중", "b-green"] : ["재등록 중", "b-amber"];
 }
 function DownloadCoupons({ d, store, run, load }) {
-  const [form, setForm] = useState(null), [showEnd, setShowEnd] = useState(false), [open, setOpen] = useState(null);
+  const [form, setForm] = useState(null), [showEnd, setShowEnd] = useState(false), [open, setOpen] = useState(null), [renew, setRenew] = useState(null);
   const live = d.plans.filter(p => p.state !== "ended"), rows = showEnd ? d.plans : live;
   const used = useMemo(() => { const m = {}; live.filter(p => p.state === "active").forEach(p => p.vendor_item_ids.forEach(i => m[i] = p.title)); return m; }, [d.plans]);
   const patch = async (p, v) => { const { error } = await sb.from("cs_coupon_plans").update(v).match({ id: p.id, store_id: p.store_id }); if (error) alert(cpnErr(error)); else { couponSignal(store.id); load(); } };
   function toggle(p) {
-    if (!p.auto_renew) { if (confirm(`'${p.title}' 쿠폰을 ${p.days}일마다 자동으로 다시 등록할까요?`)) patch(p, { auto_renew: true, renew_until: null, next_try_at: null, attempts: 0 }); return; }
+    if (!p.auto_renew) { setRenew(renew === p.id ? null : p.id); return; }
     if (p.next_id) { if (confirm(`자동 재등록을 끌까요?\n\n미리 등록해 둔 다음 쿠폰(${fmt(p.next_start)} 시작)도 함께 취소합니다. 지금 쿠폰은 ${fmt(p.coupon_end)}까지 그대로 갑니다.`)) run("cancel_next", { plan_id: p.id, name: p.title }); return; }
     if (confirm(`자동 재등록을 끌까요?\n지금 쿠폰은 ${fmt(p.coupon_end)}까지 그대로 갑니다.`)) patch(p, { auto_renew: false });
   }
@@ -229,13 +234,14 @@ function DownloadCoupons({ d, store, run, load }) {
     ${form && html`<${DownloadForm} key=${form.id || "new"} d=${d} used=${used} store=${store} init=${form.id ? form : null} load=${load} onClose=${() => setForm(null)} />`}
     <div className="card"><div className="card-head"><h3>다운로드쿠폰 ${live.length}개</h3><label className="row muted"><input type="checkbox" checked=${showEnd} onChange=${e => setShowEnd(e.target.checked)} />끝난 것도 보기</label>
         ${!form && html`<button className="btn pri" onClick=${() => setForm({})}>+ 새 쿠폰</button>`}</div>
-      <div className="muted" style=${{ marginBottom: 8 }}>셀러보드에서 만들거나 이어받은 쿠폰만 보입니다. 쿠팡이 다운로드쿠폰 전체 목록은 알려주지 않습니다. 자동 재등록은 PC가 켜져 있어야 됩니다.</div>
+      <div className="muted" style=${{ marginBottom: 8 }}>Wing에서 만든 쿠폰도 함께 보입니다. '자동 재등록'을 켜면 끝날 때마다 같은 조건으로 다시 등록합니다 (PC가 켜져 있어야 됩니다).</div>
       <div className="scroll"><table className="tbl"><thead><tr><th>쿠폰</th><th>할인 조건</th><th>지금 쿠폰</th><th>자동 재등록</th><th></th></tr></thead><tbody>
         ${rows.map(p => { const [l, cls] = planBadge(p), run1 = p.state === "active"; return html`<${React.Fragment} key=${p.id}><tr className=${p.state === "ended" ? "dim" : ""}>
           <td><b>${p.title || `쿠폰 ${p.coupon_id}`}</b><div><span className=${"badge " + cls}>${l}</span></div><button className="btn ghost sm" style=${{ padding: "2px 0" }} onClick=${() => setOpen(open === p.id ? null : p.id)}>옵션 ${p.vendor_item_ids.length}개 ${open === p.id ? "▴" : "▾"}</button></td>
           <td>${(p.policies || []).map((x, i) => html`<div key=${i}>${policyText(x)}</div>`)}</td>
-          <td className="nowrap">${p.coupon_end ? html`${fmt(p.coupon_start)}<br />~ ${fmt(p.coupon_end)}<div className="muted mono">${p.coupon_id}${p.usage_count ? ` · 사용 ${p.usage_count}` : ""}</div>` : "-"}</td>
-          <td style=${{ minWidth: 220 }}>${p.state !== "ended" && html`<label className="row" style=${{ cursor: "pointer" }}><input type="checkbox" checked=${p.auto_renew} disabled=${!run1} onChange=${() => toggle(p)} /><b>${p.auto_renew ? `켜짐 · ${p.days}일마다` : "꺼짐"}</b></label>`}
+          <td className="nowrap">${p.coupon_end ? html`${fmt(p.coupon_start)}<br />~ ${fmt(p.coupon_end)}<div className="muted mono">${p.coupon_id}${p.usage_count ? ` · 할인된 금액 ${won(p.usage_count)}` : ""}</div>` : "-"}</td>
+          <td style=${{ minWidth: 220 }}>${p.state !== "ended" && html`<label className="row" style=${{ cursor: "pointer" }}><input type="checkbox" checked=${p.auto_renew} disabled=${!run1} onChange=${() => toggle(p)} /><b>${p.auto_renew ? `켜짐 · ${p.days}일마다` : "꺼짐"}</b>${p.auto_renew && run1 && !p.next_id && html`<button className="btn ghost sm" onClick=${e => { e.preventDefault(); setRenew(renew === p.id ? null : p.id); }}>바꾸기</button>`}</label>`}
+            ${renew === p.id && run1 && html`<${RenewSet} p=${p} onClose=${() => setRenew(null)} onSave=${(days, renew_until) => { setRenew(null); patch(p, { auto_renew: true, days, renew_until, next_try_at: null, attempts: 0 }); }} />`}
             ${p.auto_renew && p.renew_until && html`<div className="muted">${p.renew_until}까지</div>`}${p.next_id && html`<div className="muted">다음 쿠폰 예약됨: ${fmt(p.next_start)} ~ ${fmt(p.next_end)}</div>`}
             ${p.rounds > 1 && html`<div className="muted">지금까지 ${p.rounds}번 등록</div>`}
             ${p.last_result && html`<div className=${p.state === "error" || p.attempts > 0 ? "err" : "muted"} style=${{ marginTop: 4 }}>${p.last_result}</div>`}</td>
