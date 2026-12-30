@@ -42,9 +42,10 @@ const Stat = ({ n, l, tone, onClick }) => html`<button className=${"kpi " + (ton
 function ProductForm({ storeId, init, onSaved, onCancel, compact }) {
   const [f, setF] = useState(init || { coupang_name: "", supplier: OP_SUP[0][0], code: "", order_name: "", note: "" });
   const [busy, setBusy] = useState(false);
-  const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const set = (k, v) => setF(x => ({ ...x, [k]: v })), cost = useCostFields(storeId, f);
   async function save() {
     const name = OPCore.normSpace(f.coupang_name);
+    if (cost.bad) { alert(cost.bad); return; }
     if (!name) { alert("쿠팡 상품명을 넣어 주세요"); return; }
     if (f.supplier !== "skip" && !String(f.code || "").trim()) { alert("도매처 상품코드를 넣어 주세요"); return; }
     setBusy(true);
@@ -52,8 +53,9 @@ function ProductForm({ storeId, init, onSaved, onCancel, compact }) {
       order_name: String(f.order_name || "").trim() || null, note: String(f.note || "").trim() || null, updated_at: new Date().toISOString() };
     if (init && init.id && init.coupang_name !== name) await sb.from("op_products").delete().eq("id", init.id);
     const { error } = await sb.from("op_products").upsert(row, { onConflict: "store_id,coupang_name" });
+    const note = error ? error.message : await cost.save().catch(e => "도매가를 저장하지 못했습니다: " + e.message);
     setBusy(false);
-    if (error) alert(error.message); else onSaved && onSaved();
+    if (note) alert(note); if (!error) onSaved && onSaved();
   }
   return html`<div className=${"pform" + (compact ? " compact" : "")}>
     ${!compact && html`<div className="field wide"><label>쿠팡 상품명 (등록상품명 전체)</label>
@@ -63,38 +65,52 @@ function ProductForm({ storeId, init, onSaved, onCancel, compact }) {
     <div className="field"><label>도매처 상품코드</label><input className="in mono" value=${f.code || ""} onChange=${e => set("code", e.target.value)} disabled=${f.supplier === "skip"} /></div>
     <div className="field grow"><label>도매처 상품명 (발주서에 적는 이름)</label><input className="in" value=${f.order_name || ""} onChange=${e => set("order_name", e.target.value)} disabled=${f.supplier === "skip"} /></div>
     <div className="field grow"><label>메모</label><input className="in" value=${f.note || ""} onChange=${e => set("note", e.target.value)} placeholder=${f.supplier === "skip" ? "예: 건강산 발주, 자체 출고" : "예: 12-08부터 엠에스"} /></div>
+    ${cost.ui}
     <div className="field btns"><button className="btn pri" onClick=${save} disabled=${busy}>${busy ? "저장 중" : "저장"}</button>
       ${onCancel && html`<button className="btn ghost" onClick=${onCancel}>취소</button>`}</div>
   </div>`;
 }
 
 function ProductList({ store, products, reload }) {
-  const [q, setQ] = useState(""), [sup, setSup] = useState("ALL"), [edit, setEdit] = useState(null), [adding, setAdding] = useState(false);
-  const rows = products.filter(p => (sup === "ALL" || p.supplier === sup) && (!q || (p.coupang_name + " " + (p.order_name || "") + " " + (p.code || "")).toLowerCase().includes(q.toLowerCase())));
+  const [q, setQ] = useState(""), [sup, setSup] = useState("ALL"), [edit, setEdit] = useState(null), [adding, setAdding] = useState(false), [opts, setOpts] = useState(null), [link, setLink] = useState(null), [allUn, setAllUn] = useState(false);
+  const { v, err, reload: reloadCost } = usePlCost(store, products);
+  const again = () => { reload(); reloadCost(); };
+  const noCost = p => !!v && p.supplier !== "skip" && !v.costOf(p);
+  const rows = products.filter(p => (sup === "ALL" || (sup === "NOCOST" ? noCost(p) : p.supplier === sup)) && (!q || (p.coupang_name + " " + (p.order_name || "") + " " + (p.code || "")).toLowerCase().includes(q.toLowerCase())));
   async function del(p) {
-    if (!confirm(`상품 목록에서 지울까요?\n\n${p.coupang_name}\n\n지우면 이 상품 주문은 '미배정'으로 나옵니다.`)) return;
-    const { error } = await sb.from("op_products").delete().eq("id", p.id); if (error) alert(error.message); else reload();
+    if (!confirm(`상품 목록에서 지울까요?\n\n${p.coupang_name}\n\n지우면 이 상품 주문은 '미배정'으로 나오고, 손익 분석에서도 순이익이 빠집니다.`)) return;
+    const { error } = await sb.from("op_products").delete().eq("id", p.id); if (error) alert(error.message); else again();
   }
-  const count = k => products.filter(p => p.supplier === k).length;
+  const count = k => products.filter(p => p.supplier === k).length, need = products.filter(noCost).length, num = { textAlign: "right", whiteSpace: "nowrap" };
   return html`<div>
-    <div className="page-head"><div><h2>상품 목록</h2><p className="muted">쿠팡 상품명과 도매처 상품을 짝지어 두면, 발주 파일이 이 목록대로 만들어집니다. 상품명은 <b>전체가 똑같을 때만</b> 맞춥니다.</p></div>
+    <div className="page-head"><div><h2>상품 목록</h2><p className="muted">쿠팡 상품과 도매처 상품을 짝지어 두면 <b>발주 파일</b>과 <b>손익 분석</b>이 이 목록대로 만들어집니다. 상품명은 <b>전체가 똑같을 때만</b> 맞춥니다.</p></div>
       <button className="btn pri" onClick=${() => { setAdding(!adding); setEdit(null); }}>${adding ? "닫기" : "+ 상품 추가"}</button></div>
-    ${adding && html`<div className="card"><${ProductForm} storeId=${store.id} onSaved=${() => { setAdding(false); reload(); }} onCancel=${() => setAdding(false)} /></div>`}
+    ${err && html`<div className="card warn">${err}</div>`}
+    ${adding && html`<div className="card"><${ProductForm} storeId=${store.id} onSaved=${() => { setAdding(false); again(); }} onCancel=${() => setAdding(false)} /></div>`}
+    ${v && v.un.length > 0 && html`<div className="card warn"><h3>팔렸지만 이 목록에 없는 상품 ${v.un.length}개</h3><p className="muted">최근 60일 판매 기준입니다. 도매처와 상품코드를 정하면 발주 파일과 손익에 들어갑니다.</p>
+      ${(allUn ? v.un : v.un.slice(0, 3)).map(u => html`<div key=${u.name} className="ua-row"><div className="ua-name"><b>${u.name}</b> <span className="muted">매출 ${plWon(u.net)}</span></div>
+        ${link === u.name ? html`<${ProductForm} storeId=${store.id} compact init=${{ coupang_name: u.name, supplier: OP_SUP[0][0], code: "", order_name: "", note: "" }} onSaved=${() => { setLink(null); again(); }} onCancel=${() => setLink(null)} />` : html`<button className="btn sm" onClick=${() => setLink(u.name)}>도매처 정하기</button>`}</div>`)}
+      ${v.un.length > 3 && html`<button className="btn ghost sm" onClick=${() => setAllUn(!allUn)}>${allUn ? "접기 ▴" : `${v.un.length - 3}개 더 보기 ▾`}</button>`}</div>`}
     <div className="card">
       <div className="toolbar">
-        <div className="filters">${[["ALL", `전체 ${products.length}`], ...OP_SUP.map(([k, l]) => [k, `${l} ${count(k)}`])].map(([k, l]) =>
+        <div className="filters">${[["ALL", `전체 ${products.length}`], ...(need || sup === "NOCOST" ? [["NOCOST", `도매가 필요 ${need}`]] : []), ...OP_SUP.map(([k, l]) => [k, `${l} ${count(k)}`])].map(([k, l]) =>
           html`<button key=${k} className=${"chip" + (sup === k ? " on" : "")} onClick=${() => setSup(k)}>${l}</button>`)}</div>
         <input className="in search" placeholder="상품명·코드 검색" value=${q} onChange=${e => setQ(e.target.value)} />
       </div>
       <div className="scroll"><table className="tbl">
-        <thead><tr><th>쿠팡 상품명</th><th>도매처</th><th>상품코드</th><th>도매처 상품명</th><th>메모</th><th></th></tr></thead>
-        <tbody>${rows.map(p => edit === p.id ? html`<tr key=${p.id}><td colSpan="6"><div className="muted" style=${{ marginBottom: 6 }}>${p.coupang_name}</div>
-            <${ProductForm} storeId=${store.id} init=${p} onSaved=${() => { setEdit(null); reload(); }} onCancel=${() => setEdit(null)} /></td></tr>`
-          : html`<tr key=${p.id}><td className="pname">${p.coupang_name}</td><td><${SupBadge} k=${p.supplier} /></td>
-            <td className="mono">${p.code || "-"}</td><td>${p.order_name || "-"}</td><td className="muted">${p.note || ""}</td>
-            <td className="nowrap"><button className="btn sm" onClick=${() => { setEdit(p.id); setAdding(false); }}>수정</button> <button className="btn sm ghost" onClick=${() => del(p)}>삭제</button></td></tr>`)}
-          ${!rows.length && html`<tr><td colSpan="6" className="empty">${products.length ? "조건에 맞는 상품이 없습니다" : "아직 등록한 상품이 없습니다. '+ 상품 추가'로 넣어 주세요."}</td></tr>`}</tbody>
+        <thead><tr><th>쿠팡 상품명</th><th>도매처</th><th>도매처 상품</th><th style=${{ textAlign: "right" }}>1개 도매가</th><th style=${{ textAlign: "right" }}>배송비</th><th>메모</th><th></th></tr></thead>
+        <tbody>${rows.map(p => { if (edit === p.id) return html`<tr key=${p.id}><td colSpan="7"><div className="muted" style=${{ marginBottom: 6 }}>${p.coupang_name}</div>
+            <${ProductForm} storeId=${store.id} init=${p} onSaved=${() => { setEdit(null); again(); }} onCancel=${() => setEdit(null)} /></td></tr>`;
+          const c = v && v.costOf(p), ol = v ? v.opts[PL.norm(p.coupang_name)] || [] : [], odd = p.supplier === "skip" ? 0 : ol.filter(o => o.odd).length, h = v ? v.hist(p) : [];
+          return html`<${React.Fragment} key=${p.id}><tr><td className="pname">${p.coupang_name}${ol.length > 0 && p.supplier !== "skip" && html`<div><button className="btn ghost sm" style=${{ padding: "2px 0" }} onClick=${() => setOpts(opts === p.id ? null : p.id)}>옵션 ${ol.length}개 ${opts === p.id ? "▴" : "▾"}</button>${odd > 0 && html` <span className="badge b-amber">수량 확인 ${odd}</span>`}</div>`}</td><td><${SupBadge} k=${p.supplier} /></td>
+            <td>${p.order_name || "-"}<div className="mono muted">${p.code || ""}</div></td>
+            <td style=${num}>${p.supplier === "skip" || !v ? "-" : c ? html`<b>${plWon(c.unit_cost)}</b>${h.length > 1 && html`<div className="muted" style=${{ fontSize: 12 }}>${plFrom(c.valid_from)}</div>`}` : html`<button className="btn pri sm" onClick=${() => { setEdit(p.id); setAdding(false); }}>입력</button>`}</td>
+            <td style=${num}>${c ? plWon(c.ship_fee) : "-"}${c && c.rg_fee != null && html`<div className="muted" style=${{ fontSize: 12 }}>그로스 ${plWon(c.rg_fee)}</div>`}</td><td className="muted">${p.note || ""}</td>
+            <td className="nowrap"><button className="btn sm" onClick=${() => { setEdit(p.id); setAdding(false); }}>수정</button> <button className="btn sm ghost" onClick=${() => del(p)}>삭제</button></td></tr>
+            ${opts === p.id && html`<tr><td colSpan="7" style=${{ background: "#fafbfc" }}><${OptionUnits} store=${store} list=${ol} net=${v ? v.net : {}} reload=${reloadCost} /></td></tr>`}<//>`; })}
+          ${!rows.length && html`<tr><td colSpan="7" className="empty">${products.length ? "조건에 맞는 상품이 없습니다" : "아직 등록한 상품이 없습니다. '+ 상품 추가'로 넣어 주세요."}</td></tr>`}</tbody>
       </table></div>
+      <p className="muted">도매처와 상품코드가 같은 상품은 도매가를 함께 씁니다. 한 곳에서 바꾸면 모두 바뀝니다.</p>
     </div>
   </div>`;
 }

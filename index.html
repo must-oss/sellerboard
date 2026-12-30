@@ -15,9 +15,9 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="op-core.js?v=f326e60c"></script>
-<script src="op-ui.js?v=0222c432"></script>
+<script src="op-ui.js?v=55d2cd1f"></script>
 <script src="coupon-ui.js?v=afc029e4"></script>
-<script src="profit-ui.js?v=856f39b9"></script>
+<script src="profit-ui.js?v=614fc6c0"></script>
 <style>
 :root{--bg:#f4f5f7;--card:#fff;--line:#e7e9ee;--line2:#f0f1f4;--text:#14161a;--sub:#6b7280;--faint:#9aa1ad;
   --accent:#3056e8;--accent-weak:#edf1fe;--accent-ink:#2342c4;
@@ -735,7 +735,7 @@ function App() {
   const missRet = (data.returns || []).filter(r => missingPickup(r) || latePickup(r)).length;
   const N = (k, ic, l, cnt) => html`<button key=${k} className=${"nav" + (tab === k ? " on" : "")} onClick=${() => setTab(k)}>
     <span className="ic">${ic}</span>${l}${cnt ? html`<span className="cnt">${cnt}</span>` : ""}</button>`;
-  const TITLE = { today: "오늘 할 일", inq: "고객센터 문의", prod: "상품 문의", ret: "반품 · 회수", cpn_now: "즉시할인쿠폰", cpn_down: "다운로드쿠폰", pl: "손익 분석", pl_trend: "판매 추이", pl_cost: "도매가 관리", orders: "", waybill: "", products: "", suppliers: "", set: "설정" };
+  const TITLE = { today: "오늘 할 일", inq: "고객센터 문의", prod: "상품 문의", ret: "반품 · 회수", cpn_now: "즉시할인쿠폰", cpn_down: "다운로드쿠폰", pl: "손익 분석", pl_trend: "판매 추이", orders: "", waybill: "", products: "", suppliers: "", set: "설정" };
   const isCS = ["today", "inq", "prod", "ret"].includes(tab);
   return html`<div className="shell">
     <aside className="side">
@@ -745,7 +745,7 @@ function App() {
       <div className="nav-g">CS 처리</div>
       ${N("today", "◎", "오늘 할 일")}${N("inq", "✉", "고객센터 문의", pendInq)}${N("prod", "?", "상품 문의", pendProd)}${N("ret", "↺", "반품 · 회수", missRet)}
       <div className="nav-g">판매 분석</div>
-      ${N("pl", "₩", "손익 분석")}${N("pl_trend", "∿", "판매 추이")}${N("pl_cost", "⊟", "도매가 관리")}
+      ${N("pl", "₩", "손익 분석")}${N("pl_trend", "∿", "판매 추이")}
       <div className="nav-g">할인쿠폰</div>
       ${N("cpn_now", "%", "즉시할인쿠폰")}${N("cpn_down", "⇩", "다운로드쿠폰", data.couponErr)}
       <div className="nav-g">주문 처리</div>
@@ -764,7 +764,6 @@ function App() {
       ${(tab === "cpn_now" || tab === "cpn_down") && html`<${CouponPage} key=${tab + cur.store_id} store=${cur.cs_stores} kind=${tab === "cpn_now" ? "instant" : "download"} onChanged=${loadData} />`}
       ${tab === "pl" && html`<${ProfitPage} key=${cur.store_id} store=${cur.cs_stores} products=${products} go=${go} />`}
       ${tab === "pl_trend" && html`<${TrendPage} key=${cur.store_id} store=${cur.cs_stores} products=${products} />`}
-      ${tab === "pl_cost" && html`<${CostPage} key=${cur.store_id} store=${cur.cs_stores} products=${products} reloadProducts=${loadProducts} />`}
       ${tab === "orders" && html`<${OrderFiles} store=${cur.cs_stores} products=${products} reloadProducts=${loadProducts} suppliers=${suppliers} />`}
       ${tab === "waybill" && html`<${WaybillCollect} store=${cur.cs_stores} products=${products} suppliers=${suppliers} />`}
       ${tab === "suppliers" && html`<${SupplierManager} store=${cur.cs_stores} suppliers=${suppliers} products=${products} reload=${loadSuppliers} reloadProducts=${loadProducts} />`}
