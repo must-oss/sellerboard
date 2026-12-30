@@ -16,6 +16,7 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="op-core.js"></script>
 <script src="op-ui.js"></script>
+<script src="coupon-ui.js"></script>
 <style>
 :root{--bg:#f4f5f7;--card:#fff;--line:#e7e9ee;--line2:#f0f1f4;--text:#14161a;--sub:#6b7280;--faint:#9aa1ad;
   --accent:#3056e8;--accent-weak:#edf1fe;--accent-ink:#2342c4;
@@ -377,6 +378,7 @@ function Today({ data, go }) {
       ${K(confirm.length, "확인 버튼 대기", "", () => go("inq", "CONFIRM"))}
       ${K(noOrig.length, "원송장 입력 필요", "", () => go("ret", "NO_ORIGINAL"))}
       ${K(prodPend.length, "상품 문의 미답변", "amber", () => go("prod"))}
+      ${data.couponErr ? K(data.couponErr, "다운로드쿠폰 확인 필요", "red", () => go("cpn_down")) : ""}
     </div>
     <div className="card"><b>최근 수집</b>
       ${runs.slice(0, 5).map(r => html`<div className="muted" key=${r.id}>${fmt(r.ran_at)} ${r.ok ? "✓" : "✗"} ${r.summary}</div>`)}
@@ -667,19 +669,20 @@ function App() {
   const loadData = useCallback(async () => {
     if (!cur) return; setLoading(true);
     const since = new Date(Date.now() - 45 * 86400e3).toISOString();
-    const [i, r, n, a, pq] = await Promise.all([
+    const [i, r, n, a, pq, cp] = await Promise.all([
       sb.from("cs_inquiries").select("*").eq("store_id", cur.store_id).gte("inquiry_at", since).order("cs_message_at", { ascending: false }).limit(1000),
       sb.from("cs_returns").select("*").eq("store_id", cur.store_id).gte("return_created_at", since).order("return_created_at", { ascending: false }).limit(1000),
       sb.from("cs_runs").select("*").eq("store_id", cur.store_id).order("ran_at", { ascending: false }).limit(10),
       sb.from("cs_actions").select("*").eq("store_id", cur.store_id).gte("requested_at", since).order("requested_at", { ascending: false }).limit(1000),
       sb.from("cs_product_inquiries").select("*").eq("store_id", cur.store_id).gte("inquiry_at", since).order("inquiry_at", { ascending: false }).limit(500),
+      sb.from("cs_coupon_plans").select("id,state").eq("store_id", cur.store_id).eq("state", "error"),   // 표가 없으면(SQL 전) 빈 값
     ]);
     const ids = [...new Set((i.data || []).map(x => x.order_id))].filter(Boolean), names = {}, ships = {};
     for (let k = 0; k < ids.length; k += 200) {
       const { data: sh } = await sb.from("cs_shipments").select("order_id,customer_name,courier,invoice_no").eq("store_id", cur.store_id).in("order_id", ids.slice(k, k + 200));
       (sh || []).forEach(x => { if (x.customer_name) names[x.order_id] = x.customer_name; if (x.invoice_no) (ships[x.order_id] = ships[x.order_id] || []).push(x); });
     }
-    setData({ inquiries: i.data || [], returns: markReapplied(r.data || []), runs: n.data || [], actions: a.data || [], names, ships, products: pq.data || [] }); setLoading(false);
+    setData({ inquiries: i.data || [], returns: markReapplied(r.data || []), runs: n.data || [], actions: a.data || [], names, ships, products: pq.data || [], couponErr: (cp.data || []).length }); setLoading(false);
   }, [cur && cur.store_id]);
   useEffect(() => { loadData(); }, [loadData]);
   const loadProducts = useCallback(async () => {
@@ -731,7 +734,7 @@ function App() {
   const missRet = (data.returns || []).filter(r => missingPickup(r) || latePickup(r)).length;
   const N = (k, ic, l, cnt) => html`<button key=${k} className=${"nav" + (tab === k ? " on" : "")} onClick=${() => setTab(k)}>
     <span className="ic">${ic}</span>${l}${cnt ? html`<span className="cnt">${cnt}</span>` : ""}</button>`;
-  const TITLE = { today: "오늘 할 일", inq: "고객센터 문의", prod: "상품 문의", ret: "반품 · 회수", orders: "", waybill: "", products: "", suppliers: "", set: "설정" };
+  const TITLE = { today: "오늘 할 일", inq: "고객센터 문의", prod: "상품 문의", ret: "반품 · 회수", cpn_now: "즉시할인쿠폰", cpn_down: "다운로드쿠폰", orders: "", waybill: "", products: "", suppliers: "", set: "설정" };
   const isCS = ["today", "inq", "prod", "ret"].includes(tab);
   return html`<div className="shell">
     <aside className="side">
@@ -740,6 +743,8 @@ function App() {
         ${approved.map(s => html`<option key=${s.store_id} value=${s.store_id}>${s.cs_stores.name}</option>`)}</select>`}
       <div className="nav-g">CS 처리</div>
       ${N("today", "◎", "오늘 할 일")}${N("inq", "✉", "고객센터 문의", pendInq)}${N("prod", "?", "상품 문의", pendProd)}${N("ret", "↺", "반품 · 회수", missRet)}
+      <div className="nav-g">할인쿠폰</div>
+      ${N("cpn_now", "%", "즉시할인쿠폰")}${N("cpn_down", "⇩", "다운로드쿠폰", data.couponErr)}
       <div className="nav-g">주문 처리</div>
       ${N("orders", "▤", "발주 파일 만들기")}${N("waybill", "⇄", "송장 취합")}${N("products", "≡", "상품 목록")}${N("suppliers", "⌂", "도매처 관리")}
       <div className="foot">${N("set", "⚙", "설정")}<button className="nav" onClick=${() => sb.auth.signOut()}><span className="ic">⎋</span>로그아웃</button></div>
@@ -753,6 +758,7 @@ function App() {
       ${tab === "inq" && html`<${Inquiries} data=${data} filter=${inqFilter} setFilter=${setInqFilter} reload=${loadData} />`}
       ${tab === "prod" && html`<${ProductInquiries} data=${data} reload=${loadData} />`}
       ${tab === "ret" && html`<${Returns} data=${data} filter=${retFilter} setFilter=${setRetFilter} reload=${loadData} />`}
+      ${(tab === "cpn_now" || tab === "cpn_down") && html`<${CouponPage} key=${tab + cur.store_id} store=${cur.cs_stores} kind=${tab === "cpn_now" ? "instant" : "download"} onChanged=${loadData} />`}
       ${tab === "orders" && html`<${OrderFiles} store=${cur.cs_stores} products=${products} reloadProducts=${loadProducts} suppliers=${suppliers} />`}
       ${tab === "waybill" && html`<${WaybillCollect} store=${cur.cs_stores} products=${products} suppliers=${suppliers} />`}
       ${tab === "suppliers" && html`<${SupplierManager} store=${cur.cs_stores} suppliers=${suppliers} products=${products} reload=${loadSuppliers} reloadProducts=${loadProducts} />`}
