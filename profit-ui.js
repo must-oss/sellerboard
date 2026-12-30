@@ -242,11 +242,18 @@ function ExpenseCard({ store, exps, range, m, rows, products, out, reload }) {
 }
 
 // ───────── 리뷰 비용 ─────────
+// 달 전체. 이번 달은 어제까지로 잡는다(남은 날에 나눠져 이번 달 합계에서 빠지지 않게).
+function plMonth(ym) {
+  const today = PL.ymd(new Date()), first = ym + "-01", [y, mo] = ym.split("-").map(Number), end = PL.ymd(new Date(y, mo, 0, 12)), y1 = PL.add(today, -1);
+  return [first, end < today ? end : y1 >= first ? y1 : first];
+}
+const plMonths = () => { const d = new Date(); return Array.from({ length: 12 }, (_, i) => PL.ymd(new Date(d.getFullYear(), d.getMonth() - i, 1, 12)).slice(0, 7)); };
+const plMonthName = ym => `${ym.slice(0, 4)}년 ${+ym.slice(5)}월`;
 function ReviewPage({ store, products }) {
   const today = PL.ymd(new Date()), [preset, setPreset] = useState("month"), [range, setRange] = useState(plRange("month"));
   // 산 금액을 최근 판매가로 미리 채우려고 60일 전 판매부터 읽는다
   const from = range[0] < PL.add(today, -60) ? range[0] : PL.add(today, -60), { model: m, rows, revs, err, reload } = usePl(store, products, from, range[1] > today ? range[1] : today, true);
-  const blank = { product: "", vid: "", day_from: today, day_to: today, qty: "", price: "", commission: "", goods_sent: false, memo: "" }, [f, setF] = useState(blank), [id, setId] = useState(null), [busy, setBusy] = useState(false);
+  const blank = { product: "", vid: "", month: today.slice(0, 7), day_from: plMonth(today.slice(0, 7))[0], day_to: plMonth(today.slice(0, 7))[1], qty: "", price: "", commission: "", goods_sent: false, memo: "" }, [f, setF] = useState(blank), [id, setId] = useState(null), [busy, setBusy] = useState(false);
   const set = (k, x) => setF(p => ({ ...p, [k]: x })), num = x => String(x).replace(/[^\d]/g, "").slice(0, 8), show = x => x === "" ? "" : Number(x).toLocaleString();
   const S = useMemo(() => {
     if (!m || !rows) return null;
@@ -271,27 +278,28 @@ function ReviewPage({ store, products }) {
     setId(null); setF(p => ({ ...p, qty: "", memo: "" })); reload();
   }
   async function del(e) { if (!confirm(`리뷰 작업 ${e.qty}건 기록을 지울까요?`)) return; const { error } = await sb.from("pl_reviews").delete().match({ id: e.id, store_id: store.id }); if (error) alert(plErr(error)); else { if (id === e.id) { setId(null); setF(blank); } reload(); } }
-  function editRow(e, o) { setId(e.id); const k = PL.norm(o.product_name); setF({ product: S.by[k] ? k : "", vid: String(e.vendor_item_id), day_from: e.day_from, day_to: e.day_to, qty: String(e.qty), price: String(e.price), commission: String(e.commission), goods_sent: e.goods_sent, memo: e.memo || "" }); window.scrollTo({ top: 0 }); }
-  const T = PL.sum(rowsOf.map(x => x.cut)), R = { textAlign: "right", whiteSpace: "nowrap" }, span = e => e.day_from === e.day_to ? plDay(e.day_from) : `${plDay(e.day_from)}~${plDay(e.day_to)}`;
+  function editRow(e, o) { setId(e.id); const k = PL.norm(o.product_name); setF({ product: S.by[k] ? k : "", vid: String(e.vendor_item_id), day_from: e.day_from, day_to: e.day_to, qty: String(e.qty), price: String(e.price), commission: String(e.commission), goods_sent: e.goods_sent, memo: e.memo || "", month: e.day_from.endsWith("-01") && plMonths().includes(e.day_from.slice(0, 7)) && plMonth(e.day_from.slice(0, 7))[1] === e.day_to ? e.day_from.slice(0, 7) : "" }); window.scrollTo({ top: 0 }); }
+  const T = PL.sum(rowsOf.map(x => x.cut)), R = { textAlign: "right", whiteSpace: "nowrap" }, span = e => e.day_from.endsWith("-01") && e.day_from.slice(0, 7) === e.day_to.slice(0, 7) && e.day_to >= plMonth(e.day_from.slice(0, 7))[1] ? plMonthName(e.day_from.slice(0, 7)) : e.day_from === e.day_to ? plDay(e.day_from) : `${plDay(e.day_from)}~${plDay(e.day_to)}`;
   const money = (k, l, ph) => html`<div className="field"><label>${l}</label><input className="in" inputMode="numeric" style=${{ width: 130 }} placeholder=${ph} value=${show(f[k])} onChange=${e => set(k, num(e.target.value))} /></div>`;
   return html`<div>
     <div className="card"><h3>리뷰 작업 ${id ? html`<span className="badge b-amber">수정 중</span>` : "추가"}</h3>
       <div className="row" style=${{ alignItems: "flex-end" }}>
         <div className="field"><label>쿠팡 상품</label><select className="in" style=${{ width: 300 }} value=${f.product} onChange=${e => pickProd(e.target.value)}><option value="">상품을 고르세요</option>${S.list.map(g => html`<option key=${g.name} value=${g.name}>${short(g.name, 60)}</option>`)}</select></div>
         <div className="field"><label>옵션</label><select className="in" style=${{ width: 160 }} value=${f.vid} disabled=${!opts.length} onChange=${e => pickOpt(e.target.value)}>${opts.map(o => html`<option key=${o.vid} value=${o.vid}>${o.name}</option>`)}</select></div>
-        <div className="field"><label>주문한 날</label><div className="row nowrap"><input className="in" type="date" aria-label="시작일" value=${f.day_from} onChange=${e => { const x = e.target.value; if (x) setF(p => ({ ...p, day_from: x, day_to: p.day_to < x || p.day_from === p.day_to ? x : p.day_to })); }} />~<input className="in" type="date" aria-label="종료일" value=${f.day_to} onChange=${e => e.target.value && set("day_to", e.target.value)} /></div></div></div>
+        <div className="field"><label>언제</label><div className="row nowrap"><select className="in" value=${f.month} onChange=${e => { const x = e.target.value; if (!x) set("month", ""); else { const [a, b] = plMonth(x); setF(p => ({ ...p, month: x, day_from: a, day_to: b })); } }}>${plMonths().map(x => html`<option key=${x} value=${x}>${plMonthName(x)}</option>`)}<option value="">기간 직접 정하기</option></select>
+          ${!f.month && html`<input className="in" type="date" aria-label="시작일" value=${f.day_from} onChange=${e => e.target.value && set("day_from", e.target.value)} />~<input className="in" type="date" aria-label="종료일" value=${f.day_to} onChange=${e => e.target.value && set("day_to", e.target.value)} />`}</div></div></div>
       <div className="row" style=${{ alignItems: "flex-end" }}>
-        <div className="field"><label>건수</label><input className="in" inputMode="numeric" style=${{ width: 80 }} placeholder="건" value=${show(f.qty)} onChange=${e => set("qty", num(e.target.value).slice(0, 5))} /></div>
+        <div className="field"><label>총 건수</label><input className="in" inputMode="numeric" style=${{ width: 80 }} placeholder="건" value=${show(f.qty)} onChange=${e => set("qty", num(e.target.value).slice(0, 5))} /></div>
         ${money("price", "1건 구매 금액", "쿠폰 뺀 금액")}${money("commission", "1건 리뷰 수수료", "없으면 0")}
         <div className="field"><label>메모</label><input className="in" style=${{ width: 150 }} placeholder="선택" value=${f.memo} onChange=${e => set("memo", e.target.value)} /></div>
         <label className="field row" style=${{ cursor: "pointer", flexDirection: "row", alignItems: "center", paddingBottom: 8 }}><input type="checkbox" checked=${f.goods_sent} onChange=${e => set("goods_sent", e.target.checked)} /> 실제 상품도 보냄 (도매가 포함)</label>
         <div className="field"><div className="row"><button className="btn pri" disabled=${busy} onClick=${save}>${id ? "수정 저장" : "추가"}</button>${id && html`<button className="btn ghost" onClick=${() => { setId(null); setF(blank); }}>취소</button>`}</div></div></div>
       ${pv && html`<div>지출 <b>${plWon(pv.rev)}</b> <span className="muted">= 쿠팡 수수료 ${plWon(pv.rfee)} + 배송비 ${plWon(pv.rship2)} + 리뷰 수수료 ${plWon(pv.rcom)} + 부가세 ${plWon(pv.rvat)}${pv.rgoods ? ` + 도매가 ${plWon(pv.rgoods)}` : ""}${pv.revOut > 0 ? " · 이 상품은 도매가·배송비가 없어 배송비가 빠졌습니다. 상품 목록에서 먼저 넣어 주세요." : ""}</span></div>`}
-      <p className="muted">산 금액은 그대로 돌려주므로 매출에서 빼고, 쿠팡 수수료·배송비·리뷰 수수료·부가세만 지출로 잡습니다. 부가세는 매출로 신고되는 금액에서 쿠팡 수수료와 배송비를 뺀 금액의 1/11입니다. 손익 분석에서 <b>리뷰 작업 공제</b>를 체크하면 반영됩니다. 기간을 여러 날로 정하면 건수를 날짜에 고르게 나눕니다.</p></div>
+      <p className="muted">산 금액은 그대로 돌려주므로 매출에서 빼고, 쿠팡 수수료·배송비·리뷰 수수료·부가세만 지출로 잡습니다. 부가세는 매출로 신고되는 금액에서 쿠팡 수수료와 배송비를 뺀 금액의 1/11입니다. 손익 분석에서 <b>리뷰 작업 공제</b>를 체크하면 반영됩니다. 날짜는 몰라도 됩니다. 그 달에 한 건수를 합쳐서 한 번만 적으세요.</p></div>
     <div className="row" style=${{ marginBottom: 14 }}><${Period} keys=${["month", "prev", "30", "60"]} preset=${preset} range=${range} onChange=${(k, r) => { setPreset(k); setRange(r); }} /></div>
     <div className="kpis">${[[T.rq.toLocaleString() + "건", "리뷰 작업"], [plWon(T.revNet), "매출에서 뺄 금액 (돌려준 구매 금액)"], [plWon(T.rev), "지출 합계", "red"], [T.rq ? plWon(T.rev / T.rq) : "-", "1건당 지출"]].map(([n, l, c]) => html`<div key=${l} className=${"kpi " + (c || "")} style=${{ cursor: "default" }}><div className="n" style=${{ fontSize: 22 }}>${n}</div><div className="l">${l}</div></div>`)}</div>
-    <div className="card"><div className="scroll"><table className="tbl"><thead><tr><th>주문한 날</th><th>상품</th><th style=${R}>건수</th><th style=${R}>1건 구매 금액</th><th style=${R}>쿠팡 수수료</th><th style=${R}>배송비</th><th style=${R}>리뷰 수수료</th><th style=${R}>부가세</th><th style=${R}>도매가</th><th style=${R}>지출 합계</th><th>메모</th><th></th></tr></thead><tbody>
-      ${rowsOf.map(({ e, o, t, known, sold }) => html`<tr key=${e.id}><td className="nowrap">${span(e)}</td><td><${PlName} name=${o.product_name} sub=${o.item_name} />${sold < e.qty && html`<span className="badge b-amber" title="판매 자료는 3시간마다 갱신됩니다">이 날 판매 기록 ${sold}개뿐</span>`}${!known && html` <span className="badge b-red">도매가 필요</span>`}</td><td style=${R}>${e.qty.toLocaleString()}</td><td style=${R}>${plWon(e.price)}</td><td style=${R}>${plWon(t.rfee)}</td><td style=${R}>${known ? plWon(t.rship2) : "-"}</td><td style=${R}>${plWon(t.rcom)}</td><td style=${R}>${known ? plWon(t.rvat) : "-"}</td><td style=${R}>${e.goods_sent ? plWon(t.rgoods) : "-"}</td><td style=${R}><b>${plWon(t.rev)}</b></td><td className="muted">${e.memo || ""}</td>
+    <div className="card"><div className="scroll"><table className="tbl"><thead><tr><th>언제</th><th>상품</th><th style=${R}>건수</th><th style=${R}>1건 구매 금액</th><th style=${R}>쿠팡 수수료</th><th style=${R}>배송비</th><th style=${R}>리뷰 수수료</th><th style=${R}>부가세</th><th style=${R}>도매가</th><th style=${R}>지출 합계</th><th>메모</th><th></th></tr></thead><tbody>
+      ${rowsOf.map(({ e, o, t, known, sold }) => html`<tr key=${e.id}><td className="nowrap">${span(e)}</td><td><${PlName} name=${o.product_name} sub=${o.item_name} />${e.day_from >= from && sold < e.qty && html`<span className="badge b-amber" title="판매 자료는 3시간마다 갱신됩니다">이 기간 판매 기록 ${sold}개뿐</span>`}${!known && html` <span className="badge b-red">도매가 필요</span>`}</td><td style=${R}>${e.qty.toLocaleString()}</td><td style=${R}>${plWon(e.price)}</td><td style=${R}>${plWon(t.rfee)}</td><td style=${R}>${known ? plWon(t.rship2) : "-"}</td><td style=${R}>${plWon(t.rcom)}</td><td style=${R}>${known ? plWon(t.rvat) : "-"}</td><td style=${R}>${e.goods_sent ? plWon(t.rgoods) : "-"}</td><td style=${R}><b>${plWon(t.rev)}</b></td><td className="muted">${e.memo || ""}</td>
         <td className="nowrap"><button className="btn sm" onClick=${() => editRow(e, o)}>수정</button> <button className="btn sm ghost" onClick=${() => del(e)}>삭제</button></td></tr>`)}
       ${!rowsOf.length && html`<tr><td colSpan="12" className="empty">이 기간에 적은 리뷰 작업이 없습니다</td></tr>`}</tbody></table></div></div></div>`;
 }
