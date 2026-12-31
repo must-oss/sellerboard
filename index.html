@@ -239,7 +239,8 @@ function markReapplied(returns) {
 }
 const LateBadge = ({ r }) => latePickup(r) ? html`<div style=${{ marginTop: 4 }}><span className="badge b-red" title="주말·공휴일을 뺀 날짜입니다">${waitingDays(r)}영업일째 미집화</span></div>` : null;
 const isPending = q => !q.done && q.partner_status !== "answered" && !(q.action === "ACK" && q.seller_replied_last);
-const missingPickup = r => (r.pickup_state === "NONE" || r.pickup_state === "UNCOLLECTED") && bizDaysSince(r.return_created_at) >= 1;
+// 회수송장이 아예 없는 건만(환불 체크 전). 송장이 나왔는데 못 가져간 건은 latePickup 이 맡아 두 목록이 겹치지 않는다
+const missingPickup = r => r.pickup_state === "NONE" && !r.refund_done && bizDaysSince(r.return_created_at) >= 1;
 const needRefundCheck = r => (r.pickup_state === "DELIVERED" || r.pickup_state === "STOPPED") && !r.refund_done;
 
 // ───────── 공통 컴포넌트 ─────────
