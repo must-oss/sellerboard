@@ -205,7 +205,7 @@ function DownloadForm({ d, used, store, init, onClose, load }) {
 // 자동 재등록 켜기·바꾸기: 며칠짜리로, 언제까지 반복할지
 function RenewSet({ p, onSave, onClose }) {
   const [days, setDays] = useState(p.days), [until, setUntil] = useState(p.renew_until || ""), n = Number(days), ok = Number.isInteger(n) && n >= 1 && n <= 90;
-  return html`<div className="hint"><div>지금 쿠폰은 <b>${fmt(p.coupon_end)}</b>까지 그대로 가고, 끝나면 같은 할인·상품으로 다시 등록합니다.</div>
+  return html`<div className="hint"><div>지금 쿠폰은 <b>${fmt(p.coupon_end)}</b>까지 그대로 가고, 끝나면 같은 할인·상품으로 다시 등록합니다. 구매가 적은 새벽 4시쯤 바뀌도록 끝나는 시각을 맞추고, 바뀔 때 약 40분 비어 있습니다.</div>
     <div className="row" style=${{ marginTop: 6 }}>${[1, 3, 5, 7].map(x => html`<button key=${x} className=${"chip " + (n === x ? "on" : "")} onClick=${() => setDays(x)}>${x}일</button>`)}<input className="in" style=${{ width: 66, padding: "4px 8px" }} type="number" min="1" max="90" value=${days} onChange=${e => setDays(e.target.value)} />일마다</div>
     <div className="row" style=${{ marginTop: 6 }}><input className="in" style=${{ padding: "4px 8px" }} type="date" min=${localInput(new Date()).slice(0, 10)} value=${until} onChange=${e => setUntil(e.target.value)} />${until ? "까지 반복" : "비우면 계속 반복"}</div>
     <div className="row" style=${{ marginTop: 8 }}><button className="btn pri sm" disabled=${!ok} onClick=${() => onSave(n, until || null)}>${p.auto_renew ? "저장" : "자동 재등록 켜기"}</button><button className="btn ghost sm" onClick=${onClose}>취소</button>${!ok && html`<span className="err" style=${{ margin: 0 }}>1~90일로 적어 주세요</span>`}</div></div>`;
